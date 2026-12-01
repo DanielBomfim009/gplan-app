@@ -13,7 +13,7 @@
 const CONFIG = window.GPLAN_CONFIG || {};
 const SUPABASE_URL = String(CONFIG.supabaseUrl || '').trim();
 const SUPABASE_KEY = String(CONFIG.supabaseKey || '').trim();
-const APP_VERSION = '5.3.7';
+const APP_VERSION = '5.4.0';
 const PAGE_SIZE = 1000;
 const RECORRENCIA_MESES = 12;
 const LS_NOTIF = 'gplan2:avisos';
@@ -158,6 +158,22 @@ const shiftMonths = (value, months) => {
   const first = new Date(d.getFullYear(), d.getMonth() + months, 1);
   const lastDay = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
   return toDateInputValue(new Date(first.getFullYear(), first.getMonth(), Math.min(d.getDate(), lastDay)));
+};
+const PARTIAL_SEP = '_parcial_';
+const isPartialPart = (t) => String(t?.id || '').includes(PARTIAL_SEP);
+const partialParentId = (t) => String(t?.id || '').split(PARTIAL_SEP)[0];
+const partsOf = (id) => State.transactions.filter(t => String(t.id).startsWith(`${id}${PARTIAL_SEP}`));
+function partialSummary(t) {
+  const parts = partsOf(t.id);
+  if (!parts.length) return null;
+  const paid = round2(parts.reduce((s, p) => s + p.amount, 0));
+  return { paid, count: parts.length, total: round2(paid + t.amount) };
+}
+const partialSuffix = (t) => {
+  const verbo = t.type === 'income' ? 'recebido' : 'pago';
+  if (isPartialPart(t)) return ` · parte ${t.type === 'income' ? 'recebida' : 'paga'}`;
+  const s = partialSummary(t);
+  return s ? ` · ${verbo} ${formatMoney(s.paid)} de ${formatMoney(s.total)}` : '';
 };
 const dueSuffix = (t) => (hasSeparatePayDate(t) ? ` · ${t.type === 'income' ? 'previsto' : 'vence'} ${formatDate(t.date)}` : '');
 const getMonthKeyFromDate = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
@@ -1325,6 +1341,15 @@ function flushNotices() {
   const whoCap = who.charAt(0).toUpperCase() + who.slice(1);
   let title = `${whoCap} atualizou a casa`;
   let body = `${items.length} alterações`;
+  const partIns = items.find(i => i.table === 'lancamentos' && i.eventType === 'INSERT' && String(i.row?.id || '').includes(PARTIAL_SEP));
+  if (partIns && items.length <= 2) {
+    const parentItem = items.find(i => i !== partIns && String(i.row?.id) === String(partIns.row.id).split(PARTIAL_SEP)[0]);
+    title = `${whoCap} ${partIns.row.type === 'income' ? 'recebeu uma parte' : 'pagou uma parte'}`;
+    body = `${partIns.row.description} · ${formatMoney(partIns.row.amount)}${parentItem ? ` · faltam ${formatMoney(parentItem.row.amount)}` : ''}`;
+    showToast(body, 'info', 6000, { title });
+    showDeviceNotification(title, body);
+    return;
+  }
   if (items.length === 1) {
     const { table, eventType, row } = items[0];
     if (table === 'lancamentos') {
@@ -2094,7 +2119,7 @@ function renderControlList(type, transactions) {
         ${txIconHtml(type)}
         <div class="tx-content">
           <p class="tx-title">${escapeHtml(t.description)} ${t.recurring ? RECURRING_BADGE : ''}</p>
-          <p class="tx-sub">${formatDate(effectiveDate(t))} - ${escapeHtml(account.name)}${dueSuffix(t)}${authorSuffix(t)}</p>
+          <p class="tx-sub">${formatDate(effectiveDate(t))} - ${escapeHtml(account.name)}${dueSuffix(t)}${partialSuffix(t)}${authorSuffix(t)}</p>
         </div>
         <div class="flex items-center gap-2 flex-shrink-0">
           <span class="text-sm font-semibold ${type === 'income' ? 'text-income' : 'text-expense'}">${type === 'income' ? '+' : '-'}${formatMoney(t.amount)}</span>
@@ -2133,7 +2158,7 @@ function renderTransactions() {
         ${txIconHtml(t.type)}
         <div class="tx-content">
           <p class="tx-title">${escapeHtml(t.description)} ${t.status === 'pending' ? '<span style="color:#ff8a50;font-size:9px;margin-left:4px;">Pendente</span>' : ''}${t.recurring ? RECURRING_BADGE : ''}</p>
-          <p class="tx-sub">${escapeHtml(cat.name)} - ${formatDate(effectiveDate(t))} - ${escapeHtml(account.name)}${dueSuffix(t)}${authorSuffix(t)}</p>
+          <p class="tx-sub">${escapeHtml(cat.name)} - ${formatDate(effectiveDate(t))} - ${escapeHtml(account.name)}${dueSuffix(t)}${partialSuffix(t)}${authorSuffix(t)}</p>
         </div>
         <div class="flex items-center gap-2 flex-shrink-0">
           <span class="tx-amount ${t.type === 'income' ? 'text-income' : 'text-expense'}">${t.type === 'income' ? '+' : '-'}${formatMoney(t.amount)}</span>
@@ -2582,7 +2607,7 @@ function updateCalendarSummary(monthTx) {
           ${txIconHtml(t.type, 'w-4 h-4')}
           <div class="tx-content">
             <p class="tx-title text-xs">${escapeHtml(t.description)}</p>
-            <p class="tx-sub text-[10px]">${formatDate(effectiveDate(t))} - ${escapeHtml(getCategory(t.category).name)} - ${escapeHtml(getAccount(t.accountId).name)} - ${statusText}${dueSuffix(t)}${authorSuffix(t)}</p>
+            <p class="tx-sub text-[10px]">${formatDate(effectiveDate(t))} - ${escapeHtml(getCategory(t.category).name)} - ${escapeHtml(getAccount(t.accountId).name)} - ${statusText}${dueSuffix(t)}${partialSuffix(t)}${authorSuffix(t)}</p>
           </div>
           <span class="text-xs font-semibold ${t.type === 'income' ? 'text-income' : 'text-expense'}">${t.type === 'income' ? '+' : '-'}${formatMoney(t.amount)}</span>
         </div>`;
@@ -2961,6 +2986,7 @@ function openModalTx() {
   updatePaymentMethodUI();
   updateRecurringUI();
   document.getElementById('delete-tx-btn')?.classList.add('hidden');
+  renderPartialBox(null);
   modal.classList.add('active');
   syncBodyLock();
   // Foca o valor só se a pessoa ainda não tocou em outro campo (senão o cursor pulava de volta).
@@ -3136,8 +3162,118 @@ function editTransaction(id) {
   State.isRecurring = tx.recurring || false;
   updateRecurringUI();
   document.getElementById('delete-tx-btn')?.classList.remove('hidden');
+  renderPartialBox(tx);
   document.getElementById('modal-tx')?.classList.add('active');
   syncBodyLock();
+}
+
+// Pagamento / recebimento parcial ---------------------------------------------------------------
+let partialTargetId = null;
+
+function renderPartialBox(tx) {
+  const box = document.getElementById('tx-partial-box');
+  if (!box) return;
+  if (!tx) { box.classList.add('hidden'); return; }
+  const income = tx.type === 'income';
+  const info = document.getElementById('tx-partial-info');
+  const btn = document.getElementById('tx-partial-btn');
+  const undo = document.getElementById('tx-partial-undo-btn');
+  let text = '';
+  if (isPartialPart(tx)) {
+    const parent = State.transactions.find(t => t.id === partialParentId(tx));
+    text = `Esta é uma parte ${income ? 'recebida' : 'paga'} em ${formatDayMonth(effectiveDate(tx))}.${parent ? ` Ainda ${parent.status === 'paid' ? (income ? 'recebido' : 'pago') : 'falta'} ${formatMoney(parent.amount)} em "${parent.description}".` : ''}`;
+  } else {
+    const s = partialSummary(tx);
+    if (s) text = `${income ? 'Recebido' : 'Pago'} ${formatMoney(s.paid)} em ${s.count} parte(s), de ${formatMoney(s.total)}. ${tx.status === 'paid' ? 'Quitado.' : `Faltam ${formatMoney(tx.amount)}.`}`;
+  }
+  if (info) { info.textContent = text; info.classList.toggle('hidden', !text); }
+  if (btn) {
+    btn.textContent = income ? 'Receber uma parte' : 'Pagar uma parte';
+    btn.classList.toggle('hidden', isPartialPart(tx) || tx.status === 'paid');
+  }
+  if (undo) {
+    undo.textContent = income ? 'Desfazer este recebimento parcial' : 'Desfazer este pagamento parcial';
+    undo.classList.toggle('hidden', !isPartialPart(tx));
+  }
+  box.classList.toggle('hidden', !text && isPartialPart(tx) === false && tx.status === 'paid');
+}
+
+function openPartialModal() {
+  const tx = State.transactions.find(t => t.id === editingTxId);
+  if (!tx || tx.status === 'paid' || isPartialPart(tx)) return;
+  partialTargetId = tx.id;
+  const income = tx.type === 'income';
+  const s = partialSummary(tx);
+  safeSetText('partial-title', income ? 'Receber uma parte' : 'Pagar uma parte');
+  safeSetText('partial-info', `${tx.description}: falta${income ? ' receber' : ' pagar'} ${formatMoney(tx.amount)}${s ? ` (já ${income ? 'recebido' : 'pago'} ${formatMoney(s.paid)} de ${formatMoney(s.total)})` : ''}. Informe quanto ${income ? 'entrou' : 'saiu'} agora.`);
+  safeSetText('partial-date-label', income ? 'Data do recebimento' : 'Data do pagamento');
+  document.getElementById('partial-amount').value = '';
+  document.getElementById('partial-date').value = todayInput();
+  document.getElementById('modal-partial')?.classList.add('active');
+  syncBodyLock();
+  setTimeout(() => document.getElementById('partial-amount')?.focus(), 120);
+}
+
+function closePartialModal() { document.getElementById('modal-partial')?.classList.remove('active'); syncBodyLock(); }
+
+function confirmPartial(e) {
+  e?.preventDefault?.();
+  const tx = State.transactions.find(t => t.id === partialTargetId);
+  if (!tx || tx.status === 'paid') { closePartialModal(); return; }
+  const income = tx.type === 'income';
+  const amount = round2(parseMoney(document.getElementById('partial-amount').value));
+  const dateValue = document.getElementById('partial-date').value;
+  const date = isDateInput(dateValue) ? dateValue : todayInput();
+  if (amount <= 0) { showToast('Informe um valor maior que zero.', 'error'); return; }
+  const payDate = date === tx.date ? null : date;
+  let rows;
+  let message;
+  if (amount >= tx.amount - 0.005) {
+    rows = [{ ...tx, status: 'paid', payDate }];
+    message = amount > tx.amount + 0.005
+      ? `O valor era maior que o que faltava (${formatMoney(tx.amount)}). Marquei como ${income ? 'recebido' : 'pago'}.`
+      : `${income ? 'Recebido' : 'Pago'} o que faltava. Quitado!`;
+  } else {
+    const part = { ...tx, id: `${tx.id}${PARTIAL_SEP}${newId()}`, amount, status: 'paid', payDate, recurring: false, recurringId: null, isRecurringInstance: false };
+    const remaining = { ...tx, amount: round2(tx.amount - amount) };
+    rows = [part, remaining];
+    message = `${income ? 'Recebido' : 'Pago'} ${formatMoney(amount)}. Faltam ${formatMoney(remaining.amount)}.`;
+  }
+  upsertLocalTransactions(rows);
+  enqueue({ table: 'lancamentos', kind: 'upsert', rows: rows.map(txToRow) });
+  closePartialModal();
+  closeModalTx();
+  renderAll();
+  showToast(message, 'success', 5000, { title: income ? 'Recebimento parcial' : 'Pagamento parcial' });
+}
+
+async function undoPartial() {
+  const part = State.transactions.find(t => t.id === editingTxId);
+  if (!part || !isPartialPart(part)) return;
+  const income = part.type === 'income';
+  const parent = State.transactions.find(t => t.id === partialParentId(part));
+  const ok = await askConfirm({
+    title: income ? 'Desfazer recebimento parcial?' : 'Desfazer pagamento parcial?',
+    message: parent && parent.status !== 'paid'
+      ? `${formatMoney(part.amount)} volta para "${parent.description}", que passa a faltar ${formatMoney(round2(parent.amount + part.amount))}.`
+      : `Esta parte de ${formatMoney(part.amount)} volta a ficar ${income ? 'a receber' : 'a pagar'}.`,
+    okLabel: 'Desfazer'
+  });
+  if (!ok) return;
+  if (parent && parent.status !== 'paid') {
+    const updated = { ...parent, amount: round2(parent.amount + part.amount) };
+    State.transactions = State.transactions.filter(t => t.id !== part.id);
+    upsertLocalTransactions([updated]);
+    enqueue({ table: 'lancamentos', kind: 'delete', ids: [part.id] });
+    enqueue({ table: 'lancamentos', kind: 'upsert', rows: [txToRow(updated)] });
+  } else {
+    const updated = { ...part, status: 'pending', payDate: null };
+    upsertLocalTransactions([updated]);
+    enqueue({ table: 'lancamentos', kind: 'upsert', rows: [txToRow(updated)] });
+  }
+  closeModalTx();
+  renderAll();
+  showToast('Parcial desfeito.', 'info');
 }
 
 function showDeleteOptions() {
@@ -3553,6 +3689,7 @@ function describeHistorico(h) {
   const nome = quem === 'você' ? 'Você' : quem;
   const verbos = {
     criou: 'lançou', alterou: 'alterou', excluiu: 'excluiu', pagou: 'marcou como pago', reabriu: 'voltou para pendente',
+    'pagou parte': 'pagou uma parte', 'recebeu parte': 'recebeu uma parte',
     'criou meta': 'criou a meta', 'alterou meta': 'atualizou a meta', 'excluiu meta': 'excluiu a meta', 'apagou tudo': 'apagou todos os dados da casa'
   };
   const valor = h.valor != null && h.acao !== 'apagou tudo' ? ` · ${formatMoney(h.valor)}` : '';

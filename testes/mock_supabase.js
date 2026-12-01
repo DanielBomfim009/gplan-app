@@ -137,7 +137,11 @@
     const r = tipo === 'DELETE' ? antigo : novo;
     let acao;
     if (table === 'lancamentos') {
-      if (tipo === 'INSERT') acao = 'criou';
+      const parcial = String(r.id).includes('_parcial_');
+      if (tipo === 'UPDATE' && novo.status === antigo.status && Number(novo.amount) < Number(antigo.amount)
+          && db.lancamentos.some(x => String(x.id).startsWith(`${r.id}_parcial_`))) return; // o "pagou parte" já registra
+      if (tipo === 'INSERT' && parcial) acao = r.type === 'income' ? 'recebeu parte' : 'pagou parte';
+      else if (tipo === 'INSERT') acao = 'criou';
       else if (tipo === 'DELETE') acao = 'excluiu';
       else if (novo.status !== antigo.status) acao = novo.status === 'paid' ? 'pagou' : 'reabriu';
       else acao = 'alterou';

@@ -16,7 +16,7 @@ import socketserver
 import sys
 import threading
 import time
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright, expect
@@ -45,6 +45,10 @@ def servidor():
 
 
 def rotear(page):
+    # Relógio fixo no ponto de partida (20/11/2026 10:00, correndo normal): os exemplos de
+    # dezembro do teste não podem depender do dia em que o teste roda.
+    page.clock.install(time=datetime(2026, 11, 20, 10, 0, 0))
+    page.clock.resume()
     page.route("**/cdn.jsdelivr.net/**", lambda r: r.fulfill(status=200, content_type="application/javascript", body=MOCK_JS))
     page.route("**/cdn.tailwindcss.com/**", lambda r: r.fulfill(status=200, content_type="application/javascript", body="window.tailwind=window.tailwind||{};"))
     page.route("**/fonts.googleapis.com/**", lambda r: r.fulfill(status=200, content_type="text/css", body=""))
@@ -153,7 +157,7 @@ def esperar_fila_vazia(page):
 
 def main():
     httpd = servidor()
-    hoje = date.today().isoformat()
+    hoje = "2026-11-20"  # mesmo dia do relógio fixo do navegador (rotear)
     with sync_playwright() as p:
         browser = p.chromium.launch()
         ctx = browser.new_context(viewport={"width": 420, "height": 860}, locale="pt-BR", timezone_id="America/Recife", service_workers="block")
@@ -680,6 +684,60 @@ def main():
         esperar_fila_vazia(page)
         page.wait_for_function("rejected.length === 0", timeout=10000)
         checar(any(r["description"] == "Dado inválido" for r in db(page)["lancamentos"]) and not page.is_visible("#rejected-card"), "Tentar de novo reenvia e o cartão some")
+
+        print("\n== 23. Pagamento e recebimento parcial")
+        page.evaluate("openPage('dashboard')")
+        lancar(page, "100000", "Dívida Parcial")
+        esperar_fila_vazia(page)
+        pai = [r for r in db(page)["lancamentos"] if r["description"] == "Dívida Parcial"][0]
+        page.evaluate(f"editTransaction('{pai['id']}')")
+        page.wait_for_selector("#modal-tx.active")
+        checar(page.is_visible("#tx-partial-btn") and txt(page, "#tx-partial-btn").strip() == "Pagar uma parte", "despesa pendente mostra 'Pagar uma parte'")
+        page.click("#tx-partial-btn")
+        page.wait_for_selector("#modal-partial.active")
+        page.type("#partial-amount", "40000")
+        page.fill("#partial-date", "2026-12-05")
+        page.click("#partial-ok")
+        page.wait_for_function("!document.getElementById('modal-partial').classList.contains('active')")
+        esperar_fila_vazia(page)
+        linhas = [r for r in db(page)["lancamentos"] if r["description"] == "Dívida Parcial"]
+        parte = [r for r in linhas if "_parcial_" in r["id"]]
+        resto = [r for r in linhas if r["id"] == pai["id"]][0]
+        checar(len(parte) == 1 and abs(parte[0]["amount"] - 400) < 0.01 and parte[0]["status"] == "paid" and parte[0]["data_pagamento"] == "2026-12-05", "parte de 400 gravada como paga em 05/12")
+        checar(abs(resto["amount"] - 600) < 0.01 and resto["status"] == "pending", "o que falta (600) continua a pagar")
+        page.evaluate("openPage('control'); switchControlTab('expense')")
+        page.wait_for_timeout(200)
+        checar("pago R$ 400,00 de R$ 1.000,00" in txt(page, "#control-expense-list").replace("\xa0", " "), "lista mostra 'pago R$ 400,00 de R$ 1.000,00'")
+        checar("pagou uma parte" in txt(page, "#casa-historico") or page.evaluate("State.historico.some(h => h.acao === 'pagou parte')"), "atividade registra 'pagou uma parte'")
+        page.evaluate(f"editTransaction('{parte[0]['id']}')")
+        page.wait_for_selector("#modal-tx.active")
+        checar(page.is_visible("#tx-partial-undo-btn") and not page.is_visible("#tx-partial-btn"), "a parte paga mostra 'Desfazer'")
+        page.click("#tx-partial-undo-btn")
+        page.wait_for_selector("#modal-confirm.active")
+        page.click("#confirm-ok")
+        esperar_fila_vazia(page)
+        linhas = [r for r in db(page)["lancamentos"] if r["description"] == "Dívida Parcial"]
+        checar(len(linhas) == 1 and abs(linhas[0]["amount"] - 1000) < 0.01 and linhas[0]["status"] == "pending", "desfazer devolve os 400 e volta a 1.000 a pagar")
+        page.evaluate(f"editTransaction('{pai['id']}')")
+        page.click("#tx-partial-btn")
+        page.type("#partial-amount", "30000")
+        page.click("#partial-ok")
+        esperar_fila_vazia(page)
+        page.evaluate(f"editTransaction('{pai['id']}')")
+        page.click("#tx-partial-btn")
+        page.type("#partial-amount", "70000")
+        page.click("#partial-ok")
+        esperar_fila_vazia(page)
+        linhas = [r for r in db(page)["lancamentos"] if r["description"] == "Dívida Parcial"]
+        resto = [r for r in linhas if r["id"] == pai["id"]][0]
+        checar(len(linhas) == 2 and resto["status"] == "paid" and abs(resto["amount"] - 700) < 0.01, "pagar o que falta quita sem criar outra parte")
+        page.evaluate("""document.querySelectorAll('.toast').forEach(t => t.remove());
+          noticeBuffer.push(
+            { table: 'lancamentos', eventType: 'INSERT', row: { id: 'x_parcial_1', type: 'income', amount: 250, description: 'Freela', status: 'paid', date: '2026-12-01' }, author: 'u2' },
+            { table: 'lancamentos', eventType: 'UPDATE', row: { id: 'x', type: 'income', amount: 750, description: 'Freela', status: 'pending', date: '2026-12-01' }, author: 'u2' });
+          flushNotices();""")
+        aviso = page.evaluate("[...document.querySelectorAll('.toast')].map(t => t.textContent).join(' | ')").replace("\xa0", " ")
+        checar("recebeu uma parte" in aviso and "faltam R$ 750,00" in aviso, f"aviso de tempo real: 'recebeu uma parte · faltam' ({aviso[:90]})")
 
         print("\n== 16. Sair da conta limpa a tela")
         page.evaluate("openPage('settings')")

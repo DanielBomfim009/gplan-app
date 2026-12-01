@@ -1187,6 +1187,11 @@
               </button>
             </div>
           </div>
+          <div id="tx-partial-box" class="partial-box hidden">
+            <p id="tx-partial-info" class="text-xs text-[#9fc2ce] leading-5 hidden"></p>
+            <button type="button" id="tx-partial-btn" class="settings-action-btn" onclick="openPartialModal()">Pagar uma parte</button>
+            <button type="button" id="tx-partial-undo-btn" class="settings-action-btn hidden" onclick="undoPartial()">Desfazer este pagamento parcial</button>
+          </div>
           <div>
             <label class="text-xs text-[#6b8a99] font-medium mb-2 block">Método de Pagamento</label>
             <div class="payment-methods">
@@ -1249,6 +1254,30 @@
   </div>
 
   <!-- Modal: pergunta com um campo de texto -->
+  <div id="modal-partial" class="modal-overlay" style="z-index: 1250;" onclick="if(event.target === this) closePartialModal()">
+    <div class="modal-content">
+      <div class="modal-title-row">
+        <h2 class="font-display text-lg font-bold text-white" id="partial-title">Pagar uma parte</h2>
+      </div>
+      <form id="partial-form" class="space-y-4" onsubmit="confirmPartial(event)">
+        <p class="text-sm text-[#9fc2ce] leading-6" id="partial-info"></p>
+        <div>
+          <label for="partial-amount" class="text-xs text-[#6b8a99] font-medium mb-2 block">Valor desta parte</label>
+          <div class="relative">
+            <span class="absolute left-4 top-1/2 -translate-y-1/2 text-[#6b8a99] font-medium">R$</span>
+            <input type="text" inputmode="numeric" id="partial-amount" class="input-styled pl-12 text-xl font-display font-bold" placeholder="0,00" oninput="formatCurrency(this)">
+          </div>
+        </div>
+        <div>
+          <label for="partial-date" id="partial-date-label" class="text-xs text-[#6b8a99] font-medium mb-2 block">Data do pagamento</label>
+          <input type="date" id="partial-date" class="input-styled">
+        </div>
+        <button type="submit" id="partial-ok" class="w-full py-3.5 bg-brand text-white font-semibold rounded-xl hover:bg-brand-light transition-colors">Confirmar</button>
+        <button type="button" class="delete-option-btn cancel" onclick="closePartialModal()">Cancelar</button>
+      </form>
+    </div>
+  </div>
+
   <div id="modal-prompt" class="modal-overlay" style="z-index: 1255;">
     <div class="modal-content">
       <div class="modal-title-row">
