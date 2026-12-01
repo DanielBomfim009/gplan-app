@@ -1001,7 +1001,7 @@
           </div>
           <div>
             <label class="text-xs text-[#6b8a99] font-medium mb-2 block">Conta / Carteira</label>
-            <select id="tx-account" class="input-styled" required></select>
+            <select id="tx-account" class="input-styled" required onchange="onTxAccountChange()"></select>
           </div>
           <div>
             <label class="text-xs text-[#6b8a99] font-medium mb-2 block">Status</label>
@@ -1240,7 +1240,7 @@
   <div id="modal-account" class="modal-overlay" onclick="if(event.target === this) closeModalAccount()">
     <div class="modal-content">
       <div class="modal-title-row">
-        <h2 class="font-display text-lg font-bold text-white" id="modal-account-title">Nova conta</h2>
+        <h2 class="font-display text-lg font-bold text-white" id="modal-account-title">Nova carteira</h2>
         <button type="button" onclick="closeModalAccount()" class="w-8 h-8 rounded-lg bg-[#0d1f2d] flex items-center justify-center text-[#6b8a99] hover:text-white transition-colors">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
         </button>
@@ -1254,7 +1254,7 @@
           </div>
           <div>
             <label class="text-xs text-[#6b8a99] font-medium mb-2 block">Tipo</label>
-            <select id="account-type" class="input-styled">
+            <select id="account-type" class="input-styled" onchange="updateAccountCardFields()">
               <option>Conta corrente</option>
               <option>Dinheiro</option>
               <option>Cartão de crédito</option>
@@ -1263,13 +1263,27 @@
               <option>Outro</option>
             </select>
           </div>
+          <div id="account-card-wrap" class="space-y-2 hidden">
+            <div class="form-grid">
+              <div>
+                <label for="account-close-day" class="text-xs text-[#6b8a99] font-medium mb-2 block">Fatura fecha dia</label>
+                <input type="number" inputmode="numeric" min="1" max="31" id="account-close-day" class="input-styled" placeholder="Ex: 3">
+              </div>
+              <div>
+                <label for="account-due-day" class="text-xs text-[#6b8a99] font-medium mb-2 block">Fatura vence dia</label>
+                <input type="number" inputmode="numeric" min="1" max="31" id="account-due-day" class="input-styled" placeholder="Ex: 10">
+              </div>
+            </div>
+            <p class="text-[10px] text-[#9fc2ce] leading-4">Compras até o dia do fechamento entram na fatura que vence no dia do vencimento; depois disso, vão para a fatura seguinte. No app, as compras aparecem juntas como "Fatura" e você paga todas de uma vez.</p>
+          </div>
+          <p id="account-card-unsupported" class="text-[10px] text-orange hidden">Para usar a fatura do cartão, rode o arquivo supabase_v2_6_fatura.sql no Supabase.</p>
           <div>
             <label class="text-xs text-[#6b8a99] font-medium mb-2 block">Cor</label>
             <div id="account-color-swatches" class="color-swatches"></div>
             <input type="hidden" id="account-color" value="#00b4a0">
           </div>
-          <button type="submit" class="w-full py-3.5 bg-brand text-white font-semibold rounded-xl hover:bg-brand-light transition-colors mt-2">Salvar conta</button>
-          <button type="button" id="delete-account-btn" class="delete-btn-modal hidden" onclick="deleteAccount()">Excluir conta</button>
+          <button type="submit" class="w-full py-3.5 bg-brand text-white font-semibold rounded-xl hover:bg-brand-light transition-colors mt-2">Salvar carteira</button>
+          <button type="button" id="delete-account-btn" class="delete-btn-modal hidden" onclick="deleteAccount()">Excluir carteira</button>
         </div>
       </form>
     </div>

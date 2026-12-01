@@ -13,7 +13,7 @@
 const CONFIG = window.GPLAN_CONFIG || {};
 const SUPABASE_URL = String(CONFIG.supabaseUrl || '').trim();
 const SUPABASE_KEY = String(CONFIG.supabaseKey || '').trim();
-const APP_VERSION = '5.6.0';
+const APP_VERSION = '5.7.0';
 const PAGE_SIZE = 1000;
 const RECORRENCIA_MESES = 12;
 const LS_NOTIF = 'gplan2:avisos';
@@ -175,7 +175,8 @@ const partialSuffix = (t) => {
   const s = partialSummary(t);
   return s ? ` · ${verbo} ${formatMoney(s.paid)} de ${formatMoney(s.total)}` : '';
 };
-const dueSuffix = (t) => (hasSeparatePayDate(t) ? ` · ${t.type === 'income' ? 'previsto' : 'vence'} ${formatDate(t.date)}` : '');
+const cardSuffix = (t) => { const c = cardOf(t); return c ? ` · fatura ${escapeHtml(c.name)} ${formatDayMonth(effectiveDate(t))}` : ''; };
+const dueSuffix = (t) => cardOf(t) ? ` · compra ${formatDayMonth(t.date)}${cardSuffix(t)}` : (hasSeparatePayDate(t) ? ` · ${t.type === 'income' ? 'previsto' : 'vence'} ${formatDate(t.date)}` : '');
 const getMonthKeyFromDate = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 const getMonthLabel = (date) => date.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
 const formatDate = (d) => (parseLocalDate(d) || new Date()).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
@@ -408,11 +409,136 @@ function goalToRow(g) {
 }
 
 function accountFromRow(r) {
-  return { id: String(r.id), name: r.name || 'Conta', type: r.type || 'Conta', color: r.color || '#00b4a0', position: Number(r.position) || 0 };
+  return {
+    id: String(r.id), name: r.name || 'Conta', type: r.type || 'Conta', color: r.color || '#00b4a0', position: Number(r.position) || 0,
+    closeDay: Number(r.dia_fechamento) || null, dueDay: Number(r.dia_vencimento) || null
+  };
 }
 
 function accountToRow(a) {
-  return { id: String(a.id), casa_id: casaId, name: String(a.name || 'Conta').slice(0, 60), type: String(a.type || 'Conta').slice(0, 40), color: a.color || '#00b4a0', position: Number(a.position) || 0 };
+  const row = { id: String(a.id), casa_id: casaId, name: String(a.name || 'Conta').slice(0, 60), type: String(a.type || 'Conta').slice(0, 40), color: a.color || '#00b4a0', position: Number(a.position) || 0 };
+  if (cardColumnsSupported) { row.dia_fechamento = a.closeDay || null; row.dia_vencimento = a.dueDay || null; }
+  return row;
+}
+
+// Fatura do cartão ----------------------------------------------------------------------------
+let cardColumnsSupported = true;  // o banco já tem dia_fechamento/dia_vencimento em contas (SQL 2.6)?
+let cardColumnsChecked = false;
+let openInvoiceKey = null;
+const isCardType = (type) => /cart[aã]o/i.test(String(type || ''));
+const isCard = (a) => Boolean(a && isCardType(a.type) && a.closeDay && a.dueDay);
+function cardOf(t) {
+  if (!t || t.type !== 'expense') return null;
+  const a = State.accounts.find(x => x.id === t.accountId);
+  return isCard(a) ? a : null;
+}
+
+// Vencimento da fatura em que cai uma compra feita em 'purchase' (AAAA-MM-DD).
+function invoiceDueDate(card, purchase) {
+  const d = parseLocalDate(purchase);
+  if (!d || !isCard(card)) return null;
+  const lastOf = (y, m) => new Date(y, m + 1, 0).getDate();
+  let month = d.getMonth();
+  if (d.getDate() > Math.min(card.closeDay, lastOf(d.getFullYear(), d.getMonth()))) month += 1; // passou do fechamento: próxima fatura
+  if (card.dueDay <= card.closeDay) month += 1; // vence no mês seguinte ao fechamento
+  const first = new Date(d.getFullYear(), month, 1);
+  return toDateInputValue(new Date(first.getFullYear(), first.getMonth(), Math.min(card.dueDay, lastOf(first.getFullYear(), first.getMonth()))));
+}
+
+const invoiceKeyOf = (t) => { const c = cardOf(t); return c ? `${c.id}|${effectiveDate(t)}` : null; };
+const invoiceItems = (key) => State.transactions.filter(t => invoiceKeyOf(t) === key);
+
+// Separa as compras de cartão em faturas; o resto continua como está.
+function splitInvoices(list) {
+  const groups = new Map();
+  const others = [];
+  list.forEach(t => {
+    const key = invoiceKeyOf(t);
+    if (!key) { others.push(t); return; }
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(t);
+  });
+  const invoices = [...groups.entries()].map(([key, items]) => {
+    const card = cardOf(items[0]);
+    const all = invoiceItems(key);
+    const total = round2(all.reduce((s, t) => s + t.amount, 0));
+    const pending = round2(all.filter(t => t.status === 'pending').reduce((s, t) => s + t.amount, 0));
+    return { key, card, due: effectiveDate(items[0]), items: sortTransactionsByDateAsc(items), count: all.length, total, pending, paid: pending <= 0.004 };
+  }).sort((a, b) => a.due.localeCompare(b.due));
+  return { invoices, others };
+}
+
+const CARD_SVG = '<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"/></svg>';
+
+function invoiceRowHtml(inv, { compact = false } = {}) {
+  const open = openInvoiceKey === inv.key;
+  const partial = !inv.paid && inv.pending < inv.total - 0.004;
+  const items = open ? `<div class="fatura-items">${inv.items.map(t => `
+      <div class="fatura-item" onclick="editTransaction('${escapeJsString(t.id)}')">
+        <span class="fatura-item-desc">${escapeHtml(t.description)}${installmentBadge(t)} <em>${formatDayMonth(t.date)}${t.status === 'paid' ? ' · paga' : ''}</em></span>
+        <span class="text-expense">-${formatMoney(t.amount)}</span>
+      </div>`).join('')}</div>` : '';
+  return `
+    <div class="fatura-row${open ? ' open' : ''}" data-fatura="${escapeHtml(inv.key)}">
+      <div class="tx-item" onclick="toggleInvoice('${escapeJsString(inv.key)}')">
+        <div class="tx-icon fatura-icon" style="color:${escapeHtml(inv.card.color)}">${CARD_SVG}</div>
+        <div class="tx-content">
+          <p class="tx-title">Fatura ${escapeHtml(inv.card.name)} <span class="fatura-badge">${inv.count} ${inv.count === 1 ? 'compra' : 'compras'}</span></p>
+          <p class="tx-sub">vence ${formatDayMonth(inv.due)}${partial ? ` · falta ${formatMoney(inv.pending)}` : ''}${compact ? '' : ' · toque para ver as compras'}</p>
+        </div>
+        <div class="flex items-center gap-2 flex-shrink-0">
+          <span class="text-sm font-semibold text-expense">-${formatMoney(inv.total)}</span>
+          <button onclick="event.stopPropagation(); payInvoice('${escapeJsString(inv.key)}')" class="toggle-status-btn ${inv.paid ? 'paid' : 'pending'}">${inv.paid ? 'Paga' : 'Pagar fatura'}</button>
+        </div>
+      </div>
+      ${items}
+    </div>`;
+}
+
+function toggleInvoice(key) {
+  openInvoiceKey = openInvoiceKey === key ? null : key;
+  renderControlPage();
+  updateDashboard();
+}
+
+async function payInvoice(key) {
+  const all = invoiceItems(key);
+  if (!all.length) return;
+  const card = cardOf(all[0]);
+  const pending = all.filter(t => t.status === 'pending');
+  let rows;
+  if (pending.length) {
+    rows = pending.map(t => ({ ...t, status: 'paid' }));
+    showToast(`${pending.length} ${pending.length === 1 ? 'compra' : 'compras'} · ${formatMoney(pending.reduce((s, t) => s + t.amount, 0))}`, 'success', 5000, { title: `Fatura ${card.name} paga` });
+  } else {
+    const ok = await askConfirm({ title: 'Reabrir a fatura?', message: `As ${all.length} compras da fatura ${card.name} (vence ${formatDayMonth(effectiveDate(all[0]))}) voltam para "a pagar".`, okLabel: 'Reabrir' });
+    if (!ok) return;
+    rows = all.map(t => ({ ...t, status: 'pending' }));
+    showToast('Fatura reaberta.', 'info');
+  }
+  upsertLocalTransactions(rows);
+  enqueue({ table: 'lancamentos', kind: 'upsert', rows: rows.map(txToRow) });
+  renderAll();
+}
+
+function applyCardSupport() {
+  document.getElementById('account-card-wrap')?.classList.toggle('hidden', !cardColumnsSupported || !isCardType(document.getElementById('account-type')?.value));
+  document.getElementById('account-card-unsupported')?.classList.toggle('hidden', cardColumnsSupported || !isCardType(document.getElementById('account-type')?.value));
+}
+
+async function checkCardColumns() {
+  if (!client || cardColumnsChecked) return;
+  try {
+    const { error } = await client.from('contas').select('dia_fechamento,dia_vencimento').limit(1);
+    if (error && !/dia_(fechamento|vencimento)/i.test(String(error.message || ''))) return;
+    cardColumnsChecked = true;
+    cardColumnsSupported = !error;
+  } catch (_) { return; }
+  applyCardSupport();
+}
+
+function updateAccountCardFields() {
+  applyCardSupport();
 }
 
 function memberFromRow(r) {
@@ -667,6 +793,15 @@ async function flushQueue() {
           installmentsChecked = true;
           applyInstallmentSupport();
           queue.forEach(q => { if (q.table === 'lancamentos' && Array.isArray(q.rows)) q.rows.forEach(r => { delete r.parcela; delete r.parcelas; }); });
+          saveQueue();
+          continue;
+        }
+        if (cardColumnsSupported && /dia_(fechamento|vencimento)/i.test(String(result.error.message || ''))) {
+          // Banco ainda sem os dias da fatura (SQL 2.6): segue sem eles.
+          cardColumnsSupported = false;
+          cardColumnsChecked = true;
+          applyCardSupport();
+          queue.forEach(q => { if (q.table === 'contas' && Array.isArray(q.rows)) q.rows.forEach(r => { delete r.dia_fechamento; delete r.dia_vencimento; }); });
           saveQueue();
           continue;
         }
@@ -1072,6 +1207,7 @@ async function bootstrapSession(user) {
     renderAll();
     checkPayDateColumn();
     checkInstallmentColumns();
+    checkCardColumns();
     syncPushSubscription();
     setSyncStatus(queue.length ? 'Enviando alterações guardadas...' : 'Tudo sincronizado.', queue.length ? 'saving' : 'ok');
     skipNextRealtimeReload = true; // acabou de ler tudo da nuvem
@@ -1355,6 +1491,17 @@ function flushNotices() {
   let title = `${whoCap} atualizou a casa`;
   let body = `${items.length} alterações`;
   const partIns = items.find(i => i.table === 'lancamentos' && i.eventType === 'INSERT' && String(i.row?.id || '').includes(PARTIAL_SEP));
+  const upd = items.filter(i => i.table === 'lancamentos' && i.eventType === 'UPDATE');
+  if (items.length > 1 && upd.length === items.length && upd.every(i => i.row?.status === 'paid')) {
+    const acc = State.accounts.find(a => a.id === upd[0].row.account_id);
+    if (isCard(acc) && upd.every(i => i.row.account_id === acc.id)) {
+      title = `${whoCap} pagou a fatura ${acc.name}`;
+      body = `${upd.length} compras · ${formatMoney(upd.reduce((s, i) => s + Number(i.row.amount || 0), 0))}`;
+      showToast(body, 'info', 6000, { title });
+      showDeviceNotification(title, body);
+      return;
+    }
+  }
   if (partIns && items.length <= 2) {
     const parentItem = items.find(i => i !== partIns && String(i.row?.id) === String(partIns.row.id).split(PARTIAL_SEP)[0]);
     title = `${whoCap} ${partIns.row.type === 'income' ? 'recebeu uma parte' : 'pagou uma parte'}`;
@@ -2120,12 +2267,17 @@ function renderNextPending(transactions) {
   const listEl = document.getElementById('dash-next-list');
   const emptyEl = document.getElementById('dash-next-empty');
   if (!listEl || !emptyEl) return;
-  const items = sortTransactionsByDateAsc(transactions.filter(t => t.status === 'pending')).slice(0, 6);
-  if (!items.length) { emptyEl.classList.remove('hidden'); listEl.classList.add('hidden'); return; }
+  const { invoices, others } = splitInvoices(transactions.filter(t => t.status === 'pending'));
+  const entries = [
+    ...invoices.map(inv => ({ date: inv.due, inv })),
+    ...others.map(t => ({ date: effectiveDate(t), t }))
+  ].sort((a, b) => a.date.localeCompare(b.date)).slice(0, 6);
+  if (!entries.length) { emptyEl.classList.remove('hidden'); listEl.classList.add('hidden'); return; }
   emptyEl.classList.add('hidden');
   listEl.classList.remove('hidden');
   const today = todayInput();
-  listEl.innerHTML = items.map(t => {
+  listEl.innerHTML = entries.map(({ inv, t }) => {
+    if (inv) return invoiceRowHtml(inv, { compact: true });
     const income = t.type === 'income';
     const late = effectiveDate(t) < today;
     return `
@@ -2199,7 +2351,8 @@ function renderControlList(type, transactions) {
   if (!filtered.length) { emptyEl.classList.remove('hidden'); listEl.classList.add('hidden'); return; }
   emptyEl.classList.add('hidden');
   listEl.classList.remove('hidden');
-  listEl.innerHTML = filtered.map(t => {
+  const { invoices, others } = type === 'expense' ? splitInvoices(filtered) : { invoices: [], others: filtered };
+  listEl.innerHTML = invoices.map(inv => invoiceRowHtml(inv)).join('') + others.map(t => {
     const account = getAccount(t.accountId);
     const isPending = t.status === 'pending';
     const statusText = type === 'income' ? (isPending ? 'A Receber' : 'Recebido') : (isPending ? 'A Pagar' : 'Pago');
@@ -2717,7 +2870,7 @@ function renderSettingsAccounts() {
         <span class="account-dot" style="background:${escapeHtml(account.color)}"></span>
         <div class="min-w-0">
           <div class="account-summary-title">${escapeHtml(account.name)}</div>
-          <div class="account-summary-type">${escapeHtml(account.type)}</div>
+          <div class="account-summary-type">${escapeHtml(account.type)}${isCard(account) ? ` · fecha dia ${account.closeDay}, vence dia ${account.dueDay}` : ''}</div>
         </div>
       </div>
       <div class="account-summary-balance">${formatMoney(account.balance)}</div>
@@ -3110,10 +3263,28 @@ function setTxPayDate(value, touched) {
   updateTxPayHint();
 }
 
+function txSelectedCard() {
+  if (currentTxType !== 'expense') return null;
+  const a = State.accounts.find(x => x.id === document.getElementById('tx-account')?.value);
+  return isCard(a) ? a : null;
+}
+
+// Data de pagamento automática: o próprio vencimento, ou o vencimento da fatura se for cartão.
+function autoPayDateFor(due) {
+  const card = txSelectedCard();
+  return card ? (invoiceDueDate(card, due) || due) : due;
+}
+
 function onTxDueDateInput() {
   const due = document.getElementById('tx-date')?.value;
-  if (!txPayTouched && isDateInput(due)) setTxPayDate(due, false);
+  if (!txPayTouched && isDateInput(due)) setTxPayDate(autoPayDateFor(due), false);
   else updateTxPayHint();
+}
+
+function onTxAccountChange() {
+  State.selectedAccountId = document.getElementById('tx-account')?.value || State.selectedAccountId;
+  if (txSelectedCard()) { State.selectedPaymentMethod = 'credit'; updatePaymentMethodUI(); }
+  onTxDueDateInput();
 }
 
 function onTxPayDateInput() {
@@ -3141,6 +3312,13 @@ function updateTxPayHint() {
   if (!payDateSupported) { hint.textContent = ''; return; }
   const due = parseLocalDate(document.getElementById('tx-date')?.value);
   const pay = parseLocalDate(document.getElementById('tx-pay-date')?.value);
+  const card = txSelectedCard();
+  safeSetText('tx-date-label', card ? 'Data da compra' : (currentTxType === 'expense' ? 'Vencimento' : 'Data prevista'));
+  safeSetText('tx-pay-date-label', card ? 'Fatura vence' : (currentTxType === 'expense' ? 'Pagamento' : 'Recebimento'));
+  if (card && due && pay && toDateInputValue(pay) === invoiceDueDate(card, toDateInputValue(due))) {
+    hint.textContent = `Compra no cartão ${card.name}: entra na fatura que vence em ${formatDayMonth(toDateInputValue(pay))} (${getMonthLabel(pay)}).`;
+    return;
+  }
   if (!due || !pay || getMonthKeyFromDate(due) === getMonthKeyFromDate(pay)) { hint.textContent = 'Aparece no mês do pagamento.'; return; }
   const verbo = currentTxType === 'income' ? 'Prevista para' : 'Vence em';
   hint.textContent = `${verbo} ${getMonthLabel(due)}; conta em ${getMonthLabel(pay)}.`;
@@ -3632,10 +3810,13 @@ async function deleteGoalPermanently(id) {
 function openModalAccount(id = '') {
   const account = id ? State.accounts.find(a => a.id === id) : null;
   editingAccountId = account ? account.id : null;
-  safeSetText('modal-account-title', account ? 'Editar conta' : 'Nova conta');
+  safeSetText('modal-account-title', account ? 'Editar carteira' : 'Nova carteira');
   document.getElementById('account-id').value = account?.id || '';
   document.getElementById('account-name').value = account?.name || '';
   document.getElementById('account-type').value = account?.type || 'Conta corrente';
+  document.getElementById('account-close-day').value = account?.closeDay || '';
+  document.getElementById('account-due-day').value = account?.dueDay || '';
+  applyCardSupport();
   const color = account?.color || MEMBER_COLORS[State.accounts.length % MEMBER_COLORS.length];
   document.getElementById('account-color').value = color;
   renderColorSwatches('account-color-swatches', color, 'selectAccountColor');
@@ -3656,8 +3837,19 @@ function saveAccount(e) {
     name,
     type: document.getElementById('account-type').value || 'Conta',
     color: document.getElementById('account-color').value || '#00b4a0',
-    position: existing?.position ?? State.accounts.length
+    position: existing?.position ?? State.accounts.length,
+    closeDay: null,
+    dueDay: null
   };
+  if (isCardType(account.type) && cardColumnsSupported) {
+    const close = Math.round(Number(document.getElementById('account-close-day').value) || 0);
+    const due = Math.round(Number(document.getElementById('account-due-day').value) || 0);
+    if (close || due) {
+      if (close < 1 || close > 31 || due < 1 || due > 31) { showToast('Informe os dias da fatura de 1 a 31.', 'error'); return; }
+      account.closeDay = close;
+      account.dueDay = due;
+    }
+  }
   const idx = State.accounts.findIndex(a => a.id === account.id);
   if (idx > -1) State.accounts[idx] = account; else State.accounts.push(account);
   State.selectedAccountId = account.id;

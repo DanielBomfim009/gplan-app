@@ -29,7 +29,7 @@
     historico: ['id', 'casa_id', 'user_id', 'acao', 'tabela', 'item_id', 'descricao', 'valor', 'criado_em'],
     lancamentos: ['id', 'casa_id', 'type', 'amount', 'description', 'date', 'data_pagamento', 'parcela', 'parcelas', 'category', 'account_id', 'payment_method', 'status', 'recurring', 'recurring_id', 'created_by', 'updated_by', 'created_at', 'updated_at'],
     metas: ['id', 'casa_id', 'title', 'category', 'deadline', 'target', 'current', 'archived', 'contributions', 'created_by', 'updated_by', 'created_at', 'updated_at'],
-    contas: ['id', 'casa_id', 'name', 'type', 'color', 'position', 'created_by', 'updated_by', 'created_at', 'updated_at'],
+    contas: ['id', 'casa_id', 'name', 'type', 'color', 'position', 'dia_fechamento', 'dia_vencimento', 'created_by', 'updated_by', 'created_at', 'updated_at'],
     orcamentos: ['casa_id', 'category', 'amount', 'created_by', 'updated_by', 'created_at', 'updated_at'],
     push_assinaturas: ['endpoint', 'user_id', 'casa_id', 'p256dh', 'auth', 'aparelho', 'created_at', 'updated_at'],
     user_states: ['user_id', 'app_state', 'updated_at']
