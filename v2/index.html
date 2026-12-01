@@ -228,6 +228,9 @@
         </div>
       </div>
 
+      <!-- Como está o mês (conta) -->
+      <div class="card mt-4" id="conta-mes-dashboard"></div>
+
       <!-- Cards de Resumo -->
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
         <div class="card summary-mini" onclick="openPage('transactions')">
@@ -235,7 +238,7 @@
             <svg class="w-5 h-5 text-brand" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
           </div>
           <div class="content">
-            <p class="label">SALDO DO PERÍODO</p>
+            <p class="label">SOBRA PREVISTA</p>
             <p class="value" id="dash-balance">R$ 0,00</p>
           </div>
         </div>
@@ -262,8 +265,8 @@
             <svg class="w-5 h-5 text-warning" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/></svg>
           </div>
           <div class="content">
-            <p class="label">ECONOMIA</p>
-            <p class="value text-warning" id="dash-savings">R$ 0,00</p>
+            <p class="label">DINHEIRO HOJE</p>
+            <p class="value text-brand" id="dash-savings">R$ 0,00</p>
           </div>
         </div>
       </div>
@@ -283,19 +286,19 @@
           <div class="p-4">
             <div class="health-grid">
               <div class="health-card">
-                <div class="health-label">Saldo Real</div>
+                <div class="health-label">Dinheiro hoje</div>
                 <div class="health-value" id="health-real-balance">R$ 0,00</div>
-                <div class="health-caption">Somente valores pagos e recebidos</div>
+                <div class="health-caption">Já recebido menos já pago</div>
               </div>
               <div class="health-card">
-                <div class="health-label">Comprometido</div>
+                <div class="health-label">Falta cobrir</div>
                 <div class="health-value text-orange" id="health-committed">R$ 0,00</div>
-                <div class="health-caption">Pendências e previsões do período</div>
+                <div class="health-caption">O que falta pagar além do que ainda vai entrar</div>
               </div>
               <div class="health-card">
-                <div class="health-label">Livre</div>
+                <div class="health-label">Sobra no fim do mês</div>
                 <div class="health-value text-brand" id="health-free">R$ 0,00</div>
-                <div class="health-caption">Margem disponível para decidir</div>
+                <div class="health-caption">Se tudo for recebido e pago</div>
               </div>
             </div>
           </div>
@@ -761,10 +764,11 @@
             <div class="text-lg font-bold text-expense" id="report-total-expense">R$ 0,00</div>
           </div>
           <div class="text-center p-4 bg-[#0d1f2d] rounded-xl sm:col-span-2">
-            <div class="text-xs text-[#6b8a99] mb-1">Saldo Final</div>
+            <div class="text-xs text-[#6b8a99] mb-1">Sobra prevista do mês (receitas menos despesas)</div>
             <div class="text-2xl font-bold text-brand" id="report-balance">R$ 0,00</div>
           </div>
         </div>
+        <div class="px-4 pb-4" id="conta-mes-report"></div>
       </div>
 
       <div class="card mt-4 mb-4 hidden" data-report-panel="fluxo">

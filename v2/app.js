@@ -13,7 +13,7 @@
 const CONFIG = window.GPLAN_CONFIG || {};
 const SUPABASE_URL = String(CONFIG.supabaseUrl || '').trim();
 const SUPABASE_KEY = String(CONFIG.supabaseKey || '').trim();
-const APP_VERSION = '5.5.0';
+const APP_VERSION = '5.5.1';
 const PAGE_SIZE = 1000;
 const RECORRENCIA_MESES = 12;
 const LS_NOTIF = 'gplan2:avisos';
@@ -1896,7 +1896,43 @@ function buildMonthlyHealth(transactions) {
   const pendingExpense = sum(tx => tx.type === 'expense' && tx.status === 'pending');
   const realBalance = paidIncome - paidExpense;
   const committed = Math.max(0, pendingExpense - pendingIncome);
-  return { realBalance, committed, free: realBalance - committed, paidIncome, paidExpense, pendingIncome, pendingExpense };
+  const free = realBalance + pendingIncome - pendingExpense; // sobra (ou falta) no fim do mês
+  const count = (filter) => transactions.filter(filter).length;
+  return {
+    realBalance, committed, free, paidIncome, paidExpense, pendingIncome, pendingExpense,
+    pendingIncomeCount: count(tx => tx.type === 'income' && tx.status === 'pending'),
+    pendingExpenseCount: count(tx => tx.type === 'expense' && tx.status === 'pending')
+  };
+}
+
+// "Como está o mês" em forma de conta, igual a uma conta de papel.
+function renderMonthEquation(containerId, transactions, { header = true } = {}) {
+  const box = document.getElementById(containerId);
+  if (!box) return;
+  const h = buildMonthlyHealth(transactions);
+  const itens = (n) => (n === 1 ? '1 item' : `${n} itens`);
+  const sobra = h.free >= 0;
+  box.innerHTML = `
+    ${header ? '<div class="section-header"><h2 class="section-title">Como está o mês</h2></div>' : ''}
+    <div class="conta-linhas">
+      <div class="conta-linha">
+        <div class="conta-texto"><strong>Dinheiro hoje</strong><span>Já recebido ${formatMoney(h.paidIncome)} menos já pago ${formatMoney(h.paidExpense)}</span></div>
+        <b class="${h.realBalance >= 0 ? 'text-brand' : 'text-expense'}">${h.realBalance < 0 ? '- ' : ''}${formatMoney(Math.abs(h.realBalance))}</b>
+      </div>
+      <button type="button" class="conta-linha" onclick="openPage('control'); switchControlTab('income')">
+        <div class="conta-texto"><strong>+ Falta receber</strong><span>${itens(h.pendingIncomeCount)} ainda ${h.pendingIncomeCount === 1 ? 'vai' : 'vão'} entrar</span></div>
+        <b class="text-income">+ ${formatMoney(h.pendingIncome)}</b>
+      </button>
+      <button type="button" class="conta-linha" onclick="openPage('control'); switchControlTab('expense')">
+        <div class="conta-texto"><strong>- Falta pagar</strong><span>${itens(h.pendingExpenseCount)} ainda ${h.pendingExpenseCount === 1 ? 'vai' : 'vão'} sair</span></div>
+        <b class="text-expense">- ${formatMoney(h.pendingExpense)}</b>
+      </button>
+      <div class="conta-linha total">
+        <div class="conta-texto"><strong>= ${sobra ? 'Sobra' : 'Falta'} no fim do mês</strong><span>Se tudo for recebido e pago</span></div>
+        <b class="${sobra ? 'text-brand' : 'text-expense'}">${sobra ? '' : '- '}${formatMoney(Math.abs(h.free))}</b>
+      </div>
+    </div>
+    ${sobra ? '' : `<p class="conta-alerta">Hoje você tem ${formatMoney(Math.max(0, h.realBalance))}, mas o que falta pagar é maior do que o que falta receber. Faltam ${formatMoney(Math.abs(h.free))} para fechar o mês.</p>`}`;
 }
 
 function buildDashboardInsights(transactions) {
@@ -1906,7 +1942,7 @@ function buildDashboardInsights(transactions) {
   const highUsage = budgetSummary.filter(item => item.percent >= 80 && item.percent <= 100).sort((a, b) => b.percent - a.percent);
   const biggest = getBudgetSummary(transactions).sort((a, b) => b.spent - a.spent)[0];
   const insights = [];
-  if (monthHealth.free < 0) insights.push(`O saldo livre do período está negativo em ${formatMoney(Math.abs(monthHealth.free))}. Vale segurar novas despesas até fechar o mês.`);
+  if (monthHealth.free < 0) insights.push(`Se tudo for pago e recebido, o mês fecha faltando ${formatMoney(Math.abs(monthHealth.free))}. Vale segurar novas despesas ou adiar algum pagamento.`);
   if (exceeded[0]) insights.push(`O orçamento de ${exceeded[0].name} estourou: ${exceeded[0].percent.toFixed(0)}% usado, ${formatMoney(exceeded[0].spent)} no mês.`);
   else if (highUsage[0]) insights.push(`${highUsage[0].name} já consumiu ${highUsage[0].percent.toFixed(0)}% do limite mensal.`);
   if (monthHealth.pendingExpense > 0 || monthHealth.pendingIncome > 0) insights.push(`Existem ${formatMoney(monthHealth.pendingExpense)} a pagar e ${formatMoney(monthHealth.pendingIncome)} a receber no período.`);
@@ -2012,7 +2048,6 @@ function updateDashboard() {
   safeSetText('dash-balance', formatMoney(balance));
   safeSetText('dash-income', formatMoney(income));
   safeSetText('dash-expense', formatMoney(expense));
-  safeSetText('dash-savings', formatMoney(Math.max(0, balance)));
 
   const insightBaseDate = State.dashboardPeriod === 'custom' ? State.dashboardCustomDate : new Date();
   const monthFocusTransactions = getMonthTransactions(insightBaseDate);
@@ -2020,6 +2055,11 @@ function updateDashboard() {
   safeSetText('health-real-balance', formatMoney(health.realBalance));
   safeSetText('health-committed', formatMoney(health.committed));
   safeSetText('health-free', formatMoney(health.free));
+  renderMonthEquation('conta-mes-dashboard', monthFocusTransactions);
+  const sav = document.getElementById('dash-savings');
+  if (sav) { sav.textContent = formatMoney(health.realBalance); sav.className = `value ${health.realBalance >= 0 ? 'text-brand' : 'text-expense'}`; }
+  const bal = document.getElementById('dash-balance');
+  if (bal) bal.className = `value ${balance >= 0 ? 'text-brand' : 'text-expense'}`;
   safeSetText('health-period-label', getMonthLabel(insightBaseDate));
 
   const pendingIncome = visibleTx.filter(t => t.type === 'income' && t.status === 'pending').reduce((s, t) => s + t.amount, 0);
@@ -2357,6 +2397,7 @@ function renderReports() {
   safeSetText('report-total-income', formatMoney(income));
   safeSetText('report-total-expense', formatMoney(expense));
   safeSetText('report-balance', formatMoney(income - expense));
+  renderMonthEquation('conta-mes-report', monthTx, { header: false });
 
   const profitSummary = buildMonthlyProfitSummary(State.transactions);
   const selectedKey = getMonthKeyFromDate(State.reportCustomDate);
