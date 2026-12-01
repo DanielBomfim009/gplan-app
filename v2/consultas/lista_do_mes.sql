@@ -17,7 +17,9 @@ select
   l.category as categoria,
   coalesce(c.name, l.account_id) as conta,
   coalesce(m.nome, '') as quem_lancou,
-  case when l.recurring then 'sim' else '' end as recorrente
+  case when l.parcelas is not null then l.parcela || '/' || l.parcelas
+       when l.recurring then 'sim' else '' end as recorrente_ou_parcela,
+  case when l.id like '%\_parcial\_%' then 'parte paga/recebida' else '' end as parcial
 from public.lancamentos l
 left join public.contas c on c.id = l.account_id and c.casa_id = l.casa_id
 left join public.membros m on m.user_id = l.created_by
