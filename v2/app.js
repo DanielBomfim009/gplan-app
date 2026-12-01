@@ -13,7 +13,7 @@
 const CONFIG = window.GPLAN_CONFIG || {};
 const SUPABASE_URL = String(CONFIG.supabaseUrl || '').trim();
 const SUPABASE_KEY = String(CONFIG.supabaseKey || '').trim();
-const APP_VERSION = '5.4.0';
+const APP_VERSION = '5.5.0';
 const PAGE_SIZE = 1000;
 const RECORRENCIA_MESES = 12;
 const LS_NOTIF = 'gplan2:avisos';
@@ -342,6 +342,8 @@ function txFromRow(r) {
     description: r.description || '',
     date: String(r.date || '').slice(0, 10),
     payDate: isDateInput(String(r.data_pagamento || '').slice(0, 10)) ? String(r.data_pagamento).slice(0, 10) : null,
+    parcela: r.parcelas ? Number(r.parcela) || null : null,
+    parcelas: r.parcelas ? Number(r.parcelas) || null : null,
     category: r.category || 'other',
     accountId: r.account_id || 'checking',
     paymentMethod: r.payment_method || 'credit',
@@ -372,6 +374,7 @@ function txToRow(t) {
   };
   // Só manda a coluna nova se o banco já a tiver (SQL 2.2); vazia = paga no dia do vencimento.
   if (payDateSupported) row.data_pagamento = hasSeparatePayDate(t) ? t.payDate : null;
+  if (installmentsSupported) { row.parcela = t.parcelas ? t.parcela : null; row.parcelas = t.parcelas || null; }
   return row;
 }
 
@@ -655,6 +658,15 @@ async function flushQueue() {
           payDateChecked = true;
           applyPayDateSupport();
           queue.forEach(q => { if (q.table === 'lancamentos' && Array.isArray(q.rows)) q.rows.forEach(r => { delete r.data_pagamento; }); });
+          saveQueue();
+          continue;
+        }
+        if (installmentsSupported && /parcela/i.test(String(result.error.message || ''))) {
+          // Banco ainda sem as colunas do parcelamento (SQL 2.5): segue sem elas.
+          installmentsSupported = false;
+          installmentsChecked = true;
+          applyInstallmentSupport();
+          queue.forEach(q => { if (q.table === 'lancamentos' && Array.isArray(q.rows)) q.rows.forEach(r => { delete r.parcela; delete r.parcelas; }); });
           saveQueue();
           continue;
         }
@@ -1059,6 +1071,7 @@ async function bootstrapSession(user) {
     saveCache();
     renderAll();
     checkPayDateColumn();
+    checkInstallmentColumns();
     syncPushSubscription();
     setSyncStatus(queue.length ? 'Enviando alterações guardadas...' : 'Tudo sincronizado.', queue.length ? 'saving' : 'ok');
     skipNextRealtimeReload = true; // acabou de ler tudo da nuvem
@@ -1709,6 +1722,8 @@ async function importPayload(payload, sourceLabel = 'backup') {
     description: t.description || t.title || 'Lançamento',
     date: isDateInput(t.date) ? t.date : toDateInputValue(parseLocalDate(t.date) || new Date()),
     payDate: isDateInput(t.payDate) ? t.payDate : null,
+    parcela: Number(t.parcelas) ? Number(t.parcela) || null : null,
+    parcelas: Number(t.parcelas) || null,
     category: t.category || 'other',
     accountId: knownAccountIds.has(String(t.accountId)) ? String(t.accountId) : (State.accounts[0]?.id || 'checking'),
     paymentMethod: t.paymentMethod || 'credit',
@@ -1916,12 +1931,12 @@ function buildMonthlyProfitSummary(transactions) {
   return { months, totalProfit, averageProfit: months.length ? totalProfit / months.length : 0 };
 }
 
-function buildRecurringSeries(baseTx) {
+function buildRecurringSeries(baseTx, count = RECORRENCIA_MESES) {
   const startDate = parseLocalDate(baseTx?.date) || new Date();
   const startDay = startDate.getDate();
   const recurringId = baseTx.recurringId || `${baseTx.id || newId()}_r`;
   const series = [];
-  for (let i = 0; i < RECORRENCIA_MESES; i += 1) {
+  for (let i = 0; i < count; i += 1) {
     const monthStart = new Date(startDate.getFullYear(), startDate.getMonth() + i, 1);
     const lastDay = new Date(monthStart.getFullYear(), monthStart.getMonth() + 1, 0).getDate();
     const date = new Date(monthStart.getFullYear(), monthStart.getMonth(), Math.min(startDay, lastDay));
@@ -1933,6 +1948,8 @@ function buildRecurringSeries(baseTx) {
       payDate: hasSeparatePayDate(baseTx) ? shiftMonths(baseTx.payDate, i) : null,
       recurring: true,
       recurringId,
+      parcela: null,
+      parcelas: null,
       isRecurringInstance: false
     });
   }
@@ -1978,6 +1995,9 @@ function txIconHtml(type, size = 'w-5 h-5') {
   return `<div class="tx-icon ${type === 'income' ? 'bg-income/15' : 'bg-expense/15'}"><svg class="${size} ${type === 'income' ? 'text-income' : 'text-expense'}" fill="none" stroke="currentColor" viewBox="0 0 24 24">${path}</svg></div>`;
 }
 
+const installmentBadge = (t) => (t?.parcelas
+  ? `<span class="parcela-badge${t.parcela === t.parcelas ? ' last' : ''}">${t.parcela}/${t.parcelas}${t.parcela === t.parcelas ? ' · última' : ''}</span>`
+  : '');
 const RECURRING_BADGE = '<span class="recurring-badge"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>Rec</span>';
 
 function updateDashboard() {
@@ -2069,7 +2089,7 @@ function renderRecentTransactions(transactions) {
       <div class="tx-item" onclick="editTransaction('${escapeJsString(t.id)}')">
         ${txIconHtml(t.type)}
         <div class="tx-content">
-          <p class="tx-title">${escapeHtml(t.description)} ${t.status === 'pending' ? '<span style="color:#ff8a50;font-size:9px;margin-left:4px;">Pendente</span>' : ''}${t.recurring ? RECURRING_BADGE : ''}</p>
+          <p class="tx-title">${escapeHtml(t.description)} ${t.status === 'pending' ? '<span style="color:#ff8a50;font-size:9px;margin-left:4px;">Pendente</span>' : ''}${t.parcelas ? installmentBadge(t) : (t.recurring ? RECURRING_BADGE : '')}</p>
           <p class="tx-sub">${escapeHtml(cat.name)} - ${escapeHtml(account.name)}${authorSuffix(t)}</p>
         </div>
         <div class="tx-right">
@@ -2118,7 +2138,7 @@ function renderControlList(type, transactions) {
       <div class="tx-item" onclick="editTransaction('${escapeJsString(t.id)}')">
         ${txIconHtml(type)}
         <div class="tx-content">
-          <p class="tx-title">${escapeHtml(t.description)} ${t.recurring ? RECURRING_BADGE : ''}</p>
+          <p class="tx-title">${escapeHtml(t.description)} ${t.parcelas ? installmentBadge(t) : (t.recurring ? RECURRING_BADGE : '')}</p>
           <p class="tx-sub">${formatDate(effectiveDate(t))} - ${escapeHtml(account.name)}${dueSuffix(t)}${partialSuffix(t)}${authorSuffix(t)}</p>
         </div>
         <div class="flex items-center gap-2 flex-shrink-0">
@@ -2157,7 +2177,7 @@ function renderTransactions() {
       <div class="tx-item">
         ${txIconHtml(t.type)}
         <div class="tx-content">
-          <p class="tx-title">${escapeHtml(t.description)} ${t.status === 'pending' ? '<span style="color:#ff8a50;font-size:9px;margin-left:4px;">Pendente</span>' : ''}${t.recurring ? RECURRING_BADGE : ''}</p>
+          <p class="tx-title">${escapeHtml(t.description)} ${t.status === 'pending' ? '<span style="color:#ff8a50;font-size:9px;margin-left:4px;">Pendente</span>' : ''}${t.parcelas ? installmentBadge(t) : (t.recurring ? RECURRING_BADGE : '')}</p>
           <p class="tx-sub">${escapeHtml(cat.name)} - ${formatDate(effectiveDate(t))} - ${escapeHtml(account.name)}${dueSuffix(t)}${partialSuffix(t)}${authorSuffix(t)}</p>
         </div>
         <div class="flex items-center gap-2 flex-shrink-0">
@@ -2475,7 +2495,7 @@ function renderFluxo() {
   const openingHtml = fluxoCarry
     ? `<div class="fluxo-opening"><span>Vem dos meses anteriores</span><strong class="${opening >= 0 ? 'text-brand' : 'text-expense'}">${money(opening)}</strong></div>`
     : '';
-  const itemHtml = (t, later) => `<div class="fluxo-item${later ? ' later' : ''}"><span class="fluxo-item-desc">${escapeHtml(t.description)}${t.status === 'pending' && !later ? ' <em>pendente</em>' : ''}${later ? ` <em>conta em ${escapeHtml(shortMonth(t))} (${t.type === 'income' ? 'recebe' : 'paga'} ${formatDayMonth(t.payDate)})</em>` : (hasSeparatePayDate(t) ? ` <em>vence ${formatDayMonth(t.date)} · ${t.type === 'income' ? 'recebe' : 'paga'} ${formatDayMonth(t.payDate)}</em>` : '')}</span><span class="${t.type === 'income' ? 'text-income' : 'text-expense'}">${t.type === 'income' ? '+' : '-'}${formatMoney(t.amount)}</span></div>`;
+  const itemHtml = (t, later) => `<div class="fluxo-item${later ? ' later' : ''}"><span class="fluxo-item-desc">${escapeHtml(t.description)}${t.parcelas ? ` ${t.parcela}/${t.parcelas}` : ''}${t.status === 'pending' && !later ? ' <em>pendente</em>' : ''}${later ? ` <em>conta em ${escapeHtml(shortMonth(t))} (${t.type === 'income' ? 'recebe' : 'paga'} ${formatDayMonth(t.payDate)})</em>` : (hasSeparatePayDate(t) ? ` <em>vence ${formatDayMonth(t.date)} · ${t.type === 'income' ? 'recebe' : 'paga'} ${formatDayMonth(t.payDate)}</em>` : '')}</span><span class="${t.type === 'income' ? 'text-income' : 'text-expense'}">${t.type === 'income' ? '+' : '-'}${formatMoney(t.amount)}</span></div>`;
   const last = rows[rows.length - 1];
   box.innerHTML = openingHtml + rows.map(r => {
     const open = fluxoOpenDate === r.key;
@@ -2606,7 +2626,7 @@ function updateCalendarSummary(monthTx) {
         <div class="tx-item" onclick="editTransaction('${escapeJsString(t.id)}')">
           ${txIconHtml(t.type, 'w-4 h-4')}
           <div class="tx-content">
-            <p class="tx-title text-xs">${escapeHtml(t.description)}</p>
+            <p class="tx-title text-xs">${escapeHtml(t.description)}${installmentBadge(t)}</p>
             <p class="tx-sub text-[10px]">${formatDate(effectiveDate(t))} - ${escapeHtml(getCategory(t.category).name)} - ${escapeHtml(getAccount(t.accountId).name)} - ${statusText}${dueSuffix(t)}${partialSuffix(t)}${authorSuffix(t)}</p>
           </div>
           <span class="text-xs font-semibold ${t.type === 'income' ? 'text-income' : 'text-expense'}">${t.type === 'income' ? '+' : '-'}${formatMoney(t.amount)}</span>
@@ -2983,8 +3003,11 @@ function openModalTx() {
   State.selectedAccountId = State.accounts[0]?.id || 'checking';
   populateAccountOptions();
   State.isRecurring = false;
+  State.isInstallment = false;
   updatePaymentMethodUI();
   updateRecurringUI();
+  resetInstallmentFields();
+  updateInstallmentUI();
   document.getElementById('delete-tx-btn')?.classList.add('hidden');
   renderPartialBox(null);
   modal.classList.add('active');
@@ -3058,6 +3081,86 @@ async function checkPayDateColumn() {
   applyPayDateSupport();
 }
 
+// Parcelamento numerado -------------------------------------------------------------------------
+let installmentsSupported = true;  // o banco já tem as colunas parcela/parcelas (SQL 2.5)?
+let installmentsChecked = false;
+
+function buildInstallmentSeries(baseTx, total, start = 1) {
+  return buildRecurringSeries(baseTx, total - start + 1).map((t, i) => ({ ...t, parcela: start + i, parcelas: total }));
+}
+
+function editingInstallmentTx() {
+  const tx = editingTxId ? State.transactions.find(t => t.id === editingTxId) : null;
+  return tx?.parcelas ? tx : null;
+}
+
+function installmentSeries(tx) {
+  if (!tx?.recurringId) return [tx];
+  return sortTransactionsByDateAsc(State.transactions.filter(t => t.recurringId === tx.recurringId && t.parcelas));
+}
+
+function resetInstallmentFields() {
+  const total = document.getElementById('tx-installments');
+  const start = document.getElementById('tx-installment-start');
+  if (total) total.value = '2';
+  if (start) start.value = '1';
+}
+
+function toggleInstallment() {
+  if (editingInstallmentTx()) return; // já é parcela: a numeração fica como está
+  State.isInstallment = !State.isInstallment;
+  if (State.isInstallment) { State.isRecurring = false; updateRecurringUI(); }
+  updateInstallmentUI();
+}
+
+function updateInstallmentUI() {
+  const editing = editingInstallmentTx();
+  document.getElementById('installment-toggle')?.classList.toggle('active', State.isInstallment);
+  document.getElementById('installment-fields')?.classList.toggle('hidden', !State.isInstallment || Boolean(editing));
+  updateInstallmentHint();
+}
+
+function updateInstallmentHint() {
+  const info = document.getElementById('installment-info');
+  if (!info) return;
+  const editing = editingInstallmentTx();
+  let text = '';
+  if (editing) {
+    const series = installmentSeries(editing);
+    const pending = series.filter(t => t.status === 'pending');
+    const last = series[series.length - 1];
+    text = `Parcela ${editing.parcela} de ${editing.parcelas}. ${pending.length ? `Faltam ${pending.length} parcela(s) (${formatMoney(pending.reduce((s, t) => s + t.amount, 0))})` : 'Todas pagas'}${last ? `; a última é em ${getMonthLabel(parseLocalDate(effectiveDate(last)) || new Date())}` : ''}.`;
+  } else if (State.isInstallment) {
+    const total = Math.round(Number(document.getElementById('tx-installments')?.value) || 0);
+    const start = Math.round(Number(document.getElementById('tx-installment-start')?.value) || 1);
+    const amount = parseMoney(document.getElementById('tx-amount')?.value);
+    if (total >= 2 && start >= 1 && start <= total) {
+      const qtd = total - start + 1;
+      const first = parseLocalDate(document.getElementById('tx-date')?.value) || new Date();
+      const lastDate = new Date(first.getFullYear(), first.getMonth() + qtd - 1, 1);
+      text = `${start === 1 ? `${total} parcelas` : `Parcelas ${start} a ${total} (${qtd} lançamentos)`}${amount > 0 ? ` de ${formatMoney(amount)} = ${formatMoney(amount * qtd)}` : ''}, até ${getMonthLabel(lastDate)}. O valor informado é o de cada parcela.`;
+    }
+  }
+  info.textContent = text;
+  info.classList.toggle('hidden', !text);
+}
+
+function applyInstallmentSupport() {
+  document.getElementById('installment-wrap')?.classList.toggle('hidden', !installmentsSupported);
+  if (!installmentsSupported) console.warn('O banco ainda não tem as colunas do parcelamento: rode o v2/supabase_v2_5_parcelas.sql.');
+}
+
+async function checkInstallmentColumns() {
+  if (!client || installmentsChecked) return;
+  try {
+    const { error } = await client.from('lancamentos').select('parcela,parcelas').limit(1);
+    if (error && !/parcela/i.test(String(error.message || ''))) return;
+    installmentsChecked = true;
+    installmentsSupported = !error;
+  } catch (_) { return; }
+  applyInstallmentSupport();
+}
+
 function closeModalTx() { document.getElementById('modal-tx')?.classList.remove('active'); syncBodyLock(); }
 
 function setTxType(type) {
@@ -3093,7 +3196,7 @@ function updatePaymentMethodUI() {
   document.querySelectorAll('.payment-method').forEach(el => el.classList.toggle('active', el.dataset.method === State.selectedPaymentMethod));
 }
 
-function toggleRecurring() { State.isRecurring = !State.isRecurring; updateRecurringUI(); }
+function toggleRecurring() { State.isRecurring = !State.isRecurring; if (State.isRecurring && State.isInstallment && !editingInstallmentTx()) { State.isInstallment = false; updateInstallmentUI(); } updateRecurringUI(); }
 function updateRecurringUI() { document.getElementById('recurring-toggle')?.classList.toggle('active', State.isRecurring); }
 
 function upsertLocalTransactions(list) {
@@ -3122,13 +3225,23 @@ function saveTransaction(e) {
     accountId: document.getElementById('tx-account').value || State.accounts[0]?.id || 'checking',
     paymentMethod: State.selectedPaymentMethod,
     status: currentTxStatus,
-    recurring: State.isRecurring,
-    recurringId: State.isRecurring ? (existingTx?.recurringId || `${editingTxId || Date.now()}_r`) : null,
+    recurring: State.isRecurring || Boolean(existingTx?.parcelas),
+    recurringId: (State.isRecurring || existingTx?.parcelas) ? (existingTx?.recurringId || `${editingTxId || Date.now()}_r`) : null,
+    parcela: existingTx?.parcelas ? existingTx.parcela : null,
+    parcelas: existingTx?.parcelas || null,
     isRecurringInstance: false
   };
 
   let rows;
-  if (State.isRecurring && !existingTx?.recurring) {
+  if (State.isInstallment && !existingTx?.parcelas) {
+    const total = Math.round(Number(document.getElementById('tx-installments')?.value) || 0);
+    const start = Math.round(Number(document.getElementById('tx-installment-start')?.value) || 1);
+    if (total < 2 || total > 120) { showToast('Informe de 2 a 120 parcelas.', 'error'); return; }
+    if (start < 1 || start > total) { showToast(`A parcela inicial tem de ser de 1 a ${total}.`, 'error'); return; }
+    rows = buildInstallmentSeries({ ...tx, recurring: true, recurringId: `${newId()}_r` }, total, start);
+    if (existingTx) State.transactions = State.transactions.filter(t => t.id !== editingTxId);
+    showToast(start === 1 ? `Parcelamento criado: ${total} parcelas de ${formatMoney(tx.amount)}.` : `Parcelamento criado: parcelas ${start} a ${total} de ${formatMoney(tx.amount)}.`);
+  } else if (State.isRecurring && !existingTx?.recurring) {
     rows = buildRecurringSeries(tx);
     if (existingTx) State.transactions = State.transactions.filter(t => t.id !== editingTxId);
     showToast(`Recorrência criada: ${rows.length} lançamentos mensais.`);
@@ -3159,8 +3272,11 @@ function editTransaction(id) {
   State.selectedPaymentMethod = tx.paymentMethod || 'credit';
   updatePaymentMethodUI();
   setTxStatus(tx.status || 'paid');
-  State.isRecurring = tx.recurring || false;
+  State.isRecurring = Boolean(tx.recurring && !tx.parcelas);
+  State.isInstallment = Boolean(tx.parcelas);
   updateRecurringUI();
+  resetInstallmentFields();
+  updateInstallmentUI();
   document.getElementById('delete-tx-btn')?.classList.remove('hidden');
   renderPartialBox(tx);
   document.getElementById('modal-tx')?.classList.add('active');

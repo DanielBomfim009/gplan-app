@@ -1211,6 +1211,29 @@
             </div>
             <div class="recurring-switch"></div>
           </div>
+          <div id="installment-wrap" class="space-y-3">
+            <div class="recurring-toggle" id="installment-toggle" onclick="toggleInstallment()">
+              <div class="recurring-toggle-content">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/></svg>
+                <div>
+                  <div class="recurring-toggle-text">Parcelado</div>
+                  <div class="recurring-toggle-hint">Parcelas numeradas (1/4, 2/4...), uma por mês</div>
+                </div>
+              </div>
+              <div class="recurring-switch"></div>
+            </div>
+            <div id="installment-fields" class="form-grid hidden">
+              <div>
+                <label for="tx-installments" class="text-xs text-[#6b8a99] font-medium mb-2 block">Total de parcelas</label>
+                <input type="number" inputmode="numeric" min="2" max="120" id="tx-installments" class="input-styled" value="2" oninput="updateInstallmentHint()">
+              </div>
+              <div>
+                <label for="tx-installment-start" class="text-xs text-[#6b8a99] font-medium mb-2 block">Começa na parcela</label>
+                <input type="number" inputmode="numeric" min="1" max="120" id="tx-installment-start" class="input-styled" value="1" oninput="updateInstallmentHint()">
+              </div>
+            </div>
+            <p id="installment-info" class="text-[10px] text-[#9fc2ce] leading-4 hidden"></p>
+          </div>
           <button type="submit" class="w-full py-3.5 bg-brand text-white font-semibold rounded-xl hover:bg-brand-light transition-colors mt-2">Salvar Transação</button>
           <button type="button" id="delete-tx-btn" class="delete-btn-modal hidden" onclick="showDeleteOptions()">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
