@@ -135,7 +135,7 @@
       <div class="sidebar-section-title">Principal</div>
       <div class="sidebar-item active" data-page="dashboard" onclick="openPage('dashboard')">
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z"/></svg>
-        <span>Painel</span>
+        <span>Início</span>
       </div>
       <div class="sidebar-item highlight" onclick="openModalTx(); toggleSidebar(false);">
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
@@ -143,7 +143,7 @@
       </div>
       <div class="sidebar-item" data-page="transactions" onclick="openPage('transactions')">
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
-        <span>Transações</span>
+        <span>Lançamentos</span>
       </div>
     </div>
 
@@ -151,7 +151,7 @@
       <div class="sidebar-section-title">Controle</div>
       <div class="sidebar-item" data-page="control" onclick="openPage('control')">
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-        <span>Controle de Pagamentos</span>
+        <span>Controle (pagar e receber)</span>
       </div>
     </div>
 
@@ -200,7 +200,7 @@
               <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
             </button>
             <div class="min-w-0">
-              <h1 class="font-display text-xl font-bold text-white leading-tight">Painel Financeiro</h1>
+              <h1 class="font-display text-xl font-bold text-white leading-tight">Início</h1>
               <p class="text-xs text-[#6b8a99] mt-1 flex items-center gap-2"><span id="live-indicator" class="live-dot off" title="Sem conexão em tempo real"></span><span id="live-text">Conectando...</span></p>
             </div>
           </div>
@@ -208,214 +208,81 @@
         </div>
       </div>
 
-      <div class="period-context-card mt-4">
-        <div class="min-w-0">
-          <span class="period-context-label">Período visualizado</span>
-          <strong class="period-context-value" id="dashboard-context-period">Mês atual</strong>
-          <span class="period-context-detail" id="dashboard-context-detail">Resultados do período selecionado</span>
+      <div class="month-bar mt-4">
+        <button type="button" class="month-bar-btn" onclick="shiftSharedMonth(-1)" aria-label="Mês anterior"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg></button>
+        <div class="month-bar-center">
+          <strong class="month-bar-label">Mês</strong>
+          <button type="button" class="month-bar-today hidden" onclick="setSharedMonth(new Date())">voltar para o mês atual</button>
         </div>
-        <div class="period-context-actions">
-          <button type="button" class="period-context-action secondary" onclick="setDashboardCurrentMonth()">Mês atual</button>
-          <button type="button" class="period-context-action" data-dashboard-month-toggle onclick="openDashboardMonthPicker()">Selecionar mês</button>
-        </div>
-        <div id="dashboard-month-picker" class="period-context-popover hidden">
-          <p class="period-popover-title">Escolha o mês</p>
-          <div class="month-selector">
-            <div class="month-btn" onclick="changeDashboardMonth(-1)"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg></div>
-            <input type="month" id="dashboard-date-input" class="bg-transparent text-center text-white text-sm font-semibold w-full outline-none cursor-pointer" onchange="updateDashboardFromInput(this.value)">
-            <div class="month-btn" onclick="changeDashboardMonth(1)"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg></div>
-          </div>
-        </div>
+        <button type="button" class="month-bar-btn" onclick="shiftSharedMonth(1)" aria-label="Próximo mês"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg></button>
       </div>
 
       <!-- Como está o mês (conta) -->
       <div class="card mt-4" id="conta-mes-dashboard"></div>
 
-      <!-- Cards de Resumo -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
-        <div class="card summary-mini" onclick="openPage('transactions')">
-          <div class="icon-box bg-brand/15">
-            <svg class="w-5 h-5 text-brand" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-          </div>
-          <div class="content">
-            <p class="label">SOBRA PREVISTA</p>
-            <p class="value" id="dash-balance">R$ 0,00</p>
-          </div>
-        </div>
-        <div class="card summary-mini" onclick="openPage('transactions')">
-          <div class="icon-box bg-income/15">
-            <svg class="w-5 h-5 text-income" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
-          </div>
-          <div class="content">
-            <p class="label">RECEITAS</p>
-            <p class="value text-income" id="dash-income">R$ 0,00</p>
-          </div>
-        </div>
-        <div class="card summary-mini" onclick="openPage('transactions')">
-          <div class="icon-box bg-expense/15">
-            <svg class="w-5 h-5 text-expense" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 17h8m0 0V9m0 8l-8-8-4 4-6-6"/></svg>
-          </div>
-          <div class="content">
-            <p class="label">DESPESAS</p>
-            <p class="value text-expense" id="dash-expense">R$ 0,00</p>
-          </div>
-        </div>
-        <div class="card summary-mini" onclick="openPage('goals')">
-          <div class="icon-box bg-warning/15">
-            <svg class="w-5 h-5 text-warning" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/></svg>
-          </div>
-          <div class="content">
-            <p class="label">DINHEIRO HOJE</p>
-            <p class="value text-brand" id="dash-savings">R$ 0,00</p>
+      <div class="totais-mes mt-3">
+        <div class="totais-item" onclick="openPage('transactions'); setFilter('type', 'income')"><span>Receitas do mês</span><b class="text-income" id="dash-income">R$ 0,00</b></div>
+        <div class="totais-item" onclick="openPage('transactions'); setFilter('type', 'expense')"><span>Despesas do mês</span><b class="text-expense" id="dash-expense">R$ 0,00</b></div>
+        <div class="totais-item" onclick="openPage('reports'); switchReportTab('summary')"><span>Resultado</span><b id="dash-balance">R$ 0,00</b></div>
+      </div>
+
+      <div id="due-alerts" class="mt-4 hidden">
+        <div class="card p-4" style="border-left: 4px solid #ff5252;">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background: rgba(255, 82, 82, 0.15);">
+              <svg class="w-5 h-5 text-expense" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+            </div>
+            <div class="min-w-0 flex-1">
+              <p class="text-sm font-semibold text-white" id="due-alerts-title">Contas vencendo</p>
+              <p class="text-xs text-[#6b8a99]" id="due-alerts-detail"></p>
+            </div>
+            <button onclick="openPage('control'); filterControl('pending');" class="px-3 py-2 rounded-xl text-xs font-semibold" style="background: rgba(255, 82, 82, 0.15); color: #ff9b9b;">Ver</button>
           </div>
         </div>
       </div>
 
-      <div class="section-tabs mt-4" aria-label="Seções do painel">
-        <button type="button" class="section-tab-btn active" data-dashboard-tab="overview" onclick="switchDashboardTab('overview')">Visão</button>
-        <button type="button" class="section-tab-btn" data-dashboard-tab="analysis" onclick="switchDashboardTab('analysis')">Análise</button>
-        <button type="button" class="section-tab-btn" data-dashboard-tab="actions" onclick="switchDashboardTab('actions')">Ações</button>
-      </div>
 
-      <div data-dashboard-panel="overview">
-        <div class="card mt-4">
-          <div class="section-header">
-            <h2 class="section-title">Saúde Financeira</h2>
-            <span class="text-xs text-[#6b8a99]" id="health-period-label">Mês atual</span>
-          </div>
-          <div class="p-4">
-            <div class="health-grid">
-              <div class="health-card">
-                <div class="health-label">Dinheiro hoje</div>
-                <div class="health-value" id="health-real-balance">R$ 0,00</div>
-                <div class="health-caption">Já recebido menos já pago</div>
-              </div>
-              <div class="health-card">
-                <div class="health-label">Falta cobrir</div>
-                <div class="health-value text-orange" id="health-committed">R$ 0,00</div>
-                <div class="health-caption">O que falta pagar além do que ainda vai entrar</div>
-              </div>
-              <div class="health-card">
-                <div class="health-label">Sobra no fim do mês</div>
-                <div class="health-value text-brand" id="health-free">R$ 0,00</div>
-                <div class="health-caption">Se tudo for recebido e pago</div>
-              </div>
-            </div>
-          </div>
+      <div class="card mt-4">
+        <div class="section-header">
+          <h2 class="section-title">Próximos a pagar e receber</h2>
+          <button class="text-xs font-semibold text-brand" onclick="openPage('control')">Ver todos</button>
         </div>
-
-        <div id="due-alerts" class="mt-4 hidden">
-          <div class="card p-4" style="border-left: 4px solid #ff5252;">
-            <div class="flex items-center gap-3">
-              <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background: rgba(255, 82, 82, 0.15);">
-                <svg class="w-5 h-5 text-expense" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
-              </div>
-              <div class="min-w-0 flex-1">
-                <p class="text-sm font-semibold text-white" id="due-alerts-title">Contas vencendo</p>
-                <p class="text-xs text-[#6b8a99]" id="due-alerts-detail"></p>
-              </div>
-              <button onclick="openPage('control'); filterControl('pending');" class="px-3 py-2 rounded-xl text-xs font-semibold" style="background: rgba(255, 82, 82, 0.15); color: #ff9b9b;">Ver</button>
-            </div>
-          </div>
-        </div>
-
-        <div id="pending-alerts" class="mt-4 hidden">
-          <div class="card p-4" style="border-left: 4px solid #ff8a50;">
-            <div class="flex items-center gap-3 mb-3">
-              <div class="w-10 h-10 rounded-xl flex items-center justify-center" style="background: rgba(255, 138, 80, 0.15);">
-                <svg class="w-5 h-5 text-orange" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-              </div>
-              <div>
-                <p class="text-sm font-semibold text-white">Pendências do Período</p>
-                <p class="text-xs text-[#6b8a99]" id="pending-period-label">Valores a receber e a pagar</p>
-              </div>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div class="p-3 rounded-xl" style="background: rgba(0, 200, 83, 0.1);">
-                <p class="text-xs text-[#6b8a99]">A Receber</p>
-                <p class="text-lg font-bold text-income" id="dash-pending-income">R$ 0,00</p>
-              </div>
-              <div class="p-3 rounded-xl" style="background: rgba(255, 82, 82, 0.1);">
-                <p class="text-xs text-[#6b8a99]">A Pagar</p>
-                <p class="text-lg font-bold text-expense" id="dash-pending-expense">R$ 0,00</p>
-              </div>
-            </div>
-            <button onclick="openPage('control')" class="w-full mt-3 py-2.5 rounded-xl text-sm font-semibold transition-colors" style="background: rgba(255, 138, 80, 0.15); color: #ff8a50;">Ver Controle de Pagamentos</button>
-          </div>
+        <div class="px-4 pb-4">
+          <div id="dash-next-empty" class="py-6 text-center text-sm text-[#6b8a99]">Nada pendente neste mês.</div>
+          <div id="dash-next-list" class="hidden space-y-1"></div>
         </div>
       </div>
 
-      <div data-dashboard-panel="analysis" class="hidden">
-        <div class="card mt-4">
-          <div class="section-header">
-            <h2 class="section-title">Insights do Mês</h2>
-            <button class="text-xs font-semibold text-brand hover:text-brand-light transition-colors" onclick="openPage('reports')">Ver análise</button>
-          </div>
-          <div class="p-4">
-            <div id="dashboard-insights" class="insight-list"></div>
-          </div>
+      <div class="card mt-4">
+        <div class="section-header">
+          <h2 class="section-title">Para onde foi o dinheiro</h2>
+          <button class="text-xs font-semibold text-brand" onclick="openPage('reports'); switchReportTab('categories')">Ver mais</button>
         </div>
-        <div class="card mt-4">
-          <div class="section-header">
-            <h2 class="section-title">Gastos por Categoria</h2>
+        <div class="px-4 pb-4">
+          <div id="dash-categories-empty" class="py-8 text-center text-[#6b8a99]">
+            <p class="text-sm">Sem despesas registradas</p>
           </div>
-          <div class="px-4 pb-4">
-            <div id="dash-categories-empty" class="py-8 text-center text-[#6b8a99]">
-              <p class="text-sm">Sem despesas registradas</p>
-            </div>
-            <div id="dash-categories" class="hidden"></div>
-          </div>
+          <div id="dash-categories" class="hidden"></div>
         </div>
       </div>
 
-      <div data-dashboard-panel="actions" class="hidden">
-        <div class="mt-4">
-          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-3">
-            <h2 class="font-display text-base font-semibold text-white">Ações Rápidas</h2>
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div class="quick-action-card" onclick="openModalTx()">
-              <div class="quick-action-icon bg-income/15">
-                <svg class="w-5 h-5 text-income" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
-              </div>
-              <div class="quick-action-content">
-                <div class="quick-action-title">Novo lançamento</div>
-                <div class="quick-action-desc">Adicione receitas ou despesas</div>
-              </div>
-            </div>
-            <div class="quick-action-card" onclick="openPage('calendar')">
-              <div class="quick-action-icon bg-warning/15">
-                <svg class="w-5 h-5 text-warning" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
-              </div>
-              <div class="quick-action-content">
-                <div class="quick-action-title">Calendário</div>
-                <div class="quick-action-desc">Visualize compromissos</div>
-              </div>
-            </div>
-          </div>
-          <div class="grid grid-cols-1 gap-3 mt-3">
-            <div class="quick-action-card" onclick="openPage('control')">
-              <div class="quick-action-icon bg-orange/15">
-                <svg class="w-5 h-5 text-orange" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-              </div>
-              <div class="quick-action-content">
-                <div class="quick-action-title">Controle de Pagamentos</div>
-                <div class="quick-action-desc">Gerencie pendências</div>
-              </div>
-            </div>
-          </div>
+      <div class="card mt-4">
+        <div class="section-header">
+          <h2 class="section-title">Últimos lançamentos</h2>
+          <button class="text-xs font-semibold text-brand" onclick="openPage('transactions')">Ver todos</button>
         </div>
-        <div class="card mt-4 mb-4">
-          <div class="section-header">
-            <h2 class="section-title">Transações Recentes</h2>
-            <button class="text-xs font-semibold text-brand hover:text-brand-light transition-colors" onclick="openPage('transactions')">Ver todas</button>
+        <div class="px-4 pb-4">
+          <div id="dash-tx-empty" class="py-8 text-center text-[#6b8a99]">
+            <p class="text-sm">Sem movimentação</p>
           </div>
-          <div class="px-4 pb-4">
-            <div id="dash-tx-empty" class="py-8 text-center text-[#6b8a99]">
-              <p class="text-sm">Sem movimentação</p>
-            </div>
-            <div id="dash-tx-list" class="hidden space-y-1"></div>
-          </div>
+          <div id="dash-tx-list" class="hidden space-y-1"></div>
+        </div>
+      </div>
+
+      <div class="card mt-4 mb-4">
+        <div class="section-header"><h2 class="section-title">Observações do mês</h2></div>
+        <div class="p-4">
+          <div id="dashboard-insights" class="insight-list"></div>
         </div>
       </div>
     </section>
@@ -430,13 +297,21 @@
             </button>
             <div class="min-w-0">
               <h1 class="font-display text-xl font-bold text-white leading-tight">Controle de Pagamentos</h1>
-              <p class="text-xs text-[#6b8a99] mt-1">Gerencie pendências</p>
+              <p class="text-xs text-[#6b8a99] mt-1">O que falta pagar e receber</p>
             </div>
           </div>
           <div class="profile-header-avatar" id="header-avatar-control"><span>?</span></div>
         </div>
       </div>
 
+      <div class="month-bar mt-4">
+        <button type="button" class="month-bar-btn" onclick="shiftSharedMonth(-1)" aria-label="Mês anterior"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg></button>
+        <div class="month-bar-center">
+          <strong class="month-bar-label">Mês</strong>
+          <button type="button" class="month-bar-today hidden" onclick="setSharedMonth(new Date())">voltar para o mês atual</button>
+        </div>
+        <button type="button" class="month-bar-btn" onclick="shiftSharedMonth(1)" aria-label="Próximo mês"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg></button>
+      </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
         <div class="card p-4">
           <div class="flex items-center gap-3 mb-3">
@@ -478,37 +353,11 @@
         </div>
       </div>
 
-      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mt-4">
-        <div class="flex flex-wrap gap-2">
-          <button class="control-filter-btn active" data-filter="all" onclick="filterControl('all')">Todos</button>
-          <button class="control-filter-btn" data-filter="pending" onclick="filterControl('pending')">Pendentes</button>
-          <button class="control-filter-btn" data-filter="paid" onclick="filterControl('paid')">Concluídos</button>
-        </div>
-        <div class="relative">
-          <div class="dropdown text-xs" onclick="toggleDropdown('control-period')">
-            <span id="control-period-label">Este mês</span>
-            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
-          </div>
-          <div id="dropdown-control-period" class="hidden absolute right-0 mt-2 bg-[#132a3c] border border-brand/15 rounded-xl shadow-xl z-50 min-w-[140px]">
-            <div class="py-1">
-              <button class="w-full px-4 py-2.5 text-left text-sm hover:bg-brand/10" onclick="setControlPeriod('month', 'Este mês')">Este mês</button>
-              <button class="w-full px-4 py-2.5 text-left text-sm hover:bg-brand/10" onclick="setControlPeriod('week', 'Esta semana')">Esta semana</button>
-              <button class="w-full px-4 py-2.5 text-left text-sm hover:bg-brand/10" onclick="setControlPeriod('year', 'Este ano')">Este ano</button>
-              <button class="w-full px-4 py-2.5 text-left text-sm hover:bg-brand/10" onclick="setControlPeriod('all', 'Todo período')">Todo período</button>
-              <button class="w-full px-4 py-2.5 text-left text-sm hover:bg-brand/10 text-brand font-semibold" onclick="setControlPeriod('custom', 'Mês específico')">Mês específico</button>
-            </div>
-          </div>
-          <div id="control-month-picker" class="filter-popover hidden">
-            <p class="period-popover-title">Escolha o mês</p>
-            <div class="month-selector">
-              <div class="month-btn" onclick="changeControlMonth(-1)"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg></div>
-              <input type="month" id="control-date-input" class="bg-transparent text-center text-white text-sm font-semibold w-full outline-none cursor-pointer" onchange="updateControlFromInput(this.value)">
-              <div class="month-btn" onclick="changeControlMonth(1)"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg></div>
-            </div>
-          </div>
-        </div>
+      <div class="flex flex-wrap gap-2 mt-4">
+        <button class="control-filter-btn active" data-filter="all" onclick="filterControl('all')">Todos</button>
+        <button class="control-filter-btn" data-filter="pending" onclick="filterControl('pending')">Falta pagar/receber</button>
+        <button class="control-filter-btn" data-filter="paid" onclick="filterControl('paid')">Já pagos/recebidos</button>
       </div>
-
       <div class="section-tabs mt-4" aria-label="Listas do controle">
         <button type="button" class="section-tab-btn active" data-control-tab="income" onclick="switchControlTab('income')">Receitas<span class="section-tab-count" id="control-income-tab-count">0</span></button>
         <button type="button" class="section-tab-btn" data-control-tab="expense" onclick="switchControlTab('expense')">Despesas<span class="section-tab-count" id="control-expense-tab-count">0</span></button>
@@ -546,33 +395,21 @@
               <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
             </button>
             <div class="min-w-0">
-              <h1 class="font-display text-xl font-bold text-white leading-tight">Transações</h1>
+              <h1 class="font-display text-xl font-bold text-white leading-tight">Lançamentos</h1>
             </div>
           </div>
           <div class="profile-header-avatar" id="header-avatar-transactions"><span>?</span></div>
         </div>
       </div>
 
-      <div class="period-context-card mt-4">
-        <div class="min-w-0">
-          <span class="period-context-label">Mês das transações</span>
-          <strong class="period-context-value" id="tx-context-period">Mês atual</strong>
-          <span class="period-context-detail" id="tx-context-detail">Lançamentos do período selecionado</span>
+      <div class="month-bar mt-4">
+        <button type="button" class="month-bar-btn" onclick="shiftSharedMonth(-1)" aria-label="Mês anterior"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg></button>
+        <div class="month-bar-center">
+          <strong class="month-bar-label">Mês</strong>
+          <button type="button" class="month-bar-today hidden" onclick="setSharedMonth(new Date())">voltar para o mês atual</button>
         </div>
-        <div class="period-context-actions">
-          <button type="button" class="period-context-action secondary" onclick="setTxCurrentMonth()">Mês atual</button>
-          <button type="button" class="period-context-action" data-tx-month-toggle onclick="toggleTxMonthPicker()">Selecionar mês</button>
-        </div>
-        <div id="tx-month-picker" class="period-context-popover hidden">
-          <p class="period-popover-title">Escolha o mês</p>
-          <div class="month-selector">
-            <div class="month-btn" onclick="changeTxMonth(-1)"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg></div>
-            <input type="month" id="tx-date-input" class="bg-transparent text-center text-white text-sm font-semibold w-full outline-none cursor-pointer" onchange="updateTxFromInput(this.value)">
-            <div class="month-btn" onclick="changeTxMonth(1)"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg></div>
-          </div>
-        </div>
+        <button type="button" class="month-bar-btn" onclick="shiftSharedMonth(1)" aria-label="Próximo mês"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg></button>
       </div>
-
       <div class="section-tabs mt-4" aria-label="Filtro de transações">
         <button type="button" class="section-tab-btn active" data-tx-type-tab="all" onclick="setFilter('type', 'all')">Todas<span class="section-tab-count" id="tx-all-tab-count">0</span></button>
         <button type="button" class="section-tab-btn" data-tx-type-tab="income" onclick="setFilter('type', 'income')">Receitas<span class="section-tab-count" id="tx-income-tab-count">0</span></button>
@@ -724,36 +561,24 @@
         </div>
       </div>
 
-      <div class="period-context-card mt-4">
-        <div class="min-w-0">
-          <span class="period-context-label">Mês do relatório</span>
-          <strong class="period-context-value" id="report-context-period">Mês atual</strong>
-          <span class="period-context-detail" id="report-context-detail">Indicadores do período selecionado</span>
+      <div class="month-bar mt-4">
+        <button type="button" class="month-bar-btn" onclick="shiftSharedMonth(-1)" aria-label="Mês anterior"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg></button>
+        <div class="month-bar-center">
+          <strong class="month-bar-label">Mês</strong>
+          <button type="button" class="month-bar-today hidden" onclick="setSharedMonth(new Date())">voltar para o mês atual</button>
         </div>
-        <div class="period-context-actions">
-          <button type="button" class="period-context-action secondary" onclick="setReportCurrentMonth()">Mês atual</button>
-          <button type="button" class="period-context-action" data-report-month-toggle onclick="toggleReportMonthPicker()">Selecionar mês</button>
-        </div>
-        <div id="report-month-picker" class="period-context-popover hidden">
-          <p class="period-popover-title">Escolha o mês</p>
-          <div class="month-selector">
-            <div class="month-btn" onclick="changeReportMonth(-1)"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg></div>
-            <input type="month" id="report-date-input" class="bg-transparent text-center text-white text-sm font-semibold w-full outline-none cursor-pointer" onchange="updateReportFromInput(this.value)">
-            <div class="month-btn" onclick="changeReportMonth(1)"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg></div>
-          </div>
-        </div>
+        <button type="button" class="month-bar-btn" onclick="shiftSharedMonth(1)" aria-label="Próximo mês"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg></button>
       </div>
-
       <div class="section-tabs mt-4" aria-label="Seções de relatórios">
         <button type="button" class="section-tab-btn active" data-report-tab="summary" onclick="switchReportTab('summary')">Resumo</button>
-        <button type="button" class="section-tab-btn" data-report-tab="fluxo" onclick="switchReportTab('fluxo')">Por data</button>
-        <button type="button" class="section-tab-btn" data-report-tab="profit" onclick="switchReportTab('profit')">Rendimento</button>
+        <button type="button" class="section-tab-btn" data-report-tab="profit" onclick="switchReportTab('profit')">Mês a mês</button>
+        <button type="button" class="section-tab-btn" data-report-tab="fluxo" onclick="switchReportTab('fluxo')">Dia a dia</button>
         <button type="button" class="section-tab-btn" data-report-tab="categories" onclick="switchReportTab('categories')">Categorias</button>
         <button type="button" class="section-tab-btn" data-report-tab="budget" onclick="switchReportTab('budget')">Orçamento</button>
       </div>
 
       <div class="card mt-4 mb-4" data-report-panel="summary">
-        <div class="section-header"><h2 class="section-title">Resumo Geral</h2></div>
+        <div class="section-header"><h2 class="section-title">Resumo do mês</h2></div>
         <div class="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div class="text-center p-4 bg-[#0d1f2d] rounded-xl">
             <div class="text-xs text-[#6b8a99] mb-1">Total Receitas</div>
@@ -773,7 +598,7 @@
 
       <div class="card mt-4 mb-4 hidden" data-report-panel="fluxo">
         <div class="section-header">
-          <h2 class="section-title">Fluxo por data</h2>
+          <h2 class="section-title">Dia a dia</h2>
           <button type="button" id="fluxo-carry-btn" class="text-xs text-brand font-semibold text-right" onclick="toggleFluxoCarry()">Trazer saldo dos meses anteriores</button>
         </div>
         <div class="px-4 pt-3 text-xs text-[#86a8b7] leading-5">Soma o mesmo que o Resumo: o que é pago ou recebido neste mês, dia a dia. O que faltou num dia vira acumulado na próxima data com receita. Toque numa data para ver os lançamentos.</div>
@@ -782,7 +607,7 @@
 
       <div class="card mt-4 mb-4 hidden" data-report-panel="profit">
         <div class="section-header">
-          <h2 class="section-title">Rendimento</h2>
+          <h2 class="section-title">Mês a mês</h2>
           <span class="text-xs text-[#6b8a99]">Sobra por mês</span>
         </div>
         <div class="p-4 grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -839,9 +664,9 @@
       <div class="settings-tabs mt-4" aria-label="Seções de configurações">
         <button type="button" class="settings-tab-btn active" data-settings-tab="profile" onclick="switchSettingsTab('profile')">Perfil</button>
         <button type="button" class="settings-tab-btn" data-settings-tab="casa" onclick="switchSettingsTab('casa')">Casa</button>
-        <button type="button" class="settings-tab-btn" data-settings-tab="accounts" onclick="switchSettingsTab('accounts')">Contas</button>
+        <button type="button" class="settings-tab-btn" data-settings-tab="accounts" onclick="switchSettingsTab('accounts')">Carteiras</button>
         <button type="button" class="settings-tab-btn" data-settings-tab="avisos" onclick="switchSettingsTab('avisos')">Avisos</button>
-        <button type="button" class="settings-tab-btn" data-settings-tab="backup" onclick="switchSettingsTab('backup')">Backup</button>
+        <button type="button" class="settings-tab-btn" data-settings-tab="backup" onclick="switchSettingsTab('backup')">Dados</button>
         <button type="button" class="settings-tab-btn" data-settings-tab="security" onclick="switchSettingsTab('security')">Senha</button>
       </div>
 
@@ -1079,7 +904,7 @@
     <div class="bottom-nav-inner">
       <div class="nav-item active" data-page="dashboard" onclick="openPage('dashboard')">
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z"/></svg>
-        <span>Painel</span>
+        <span>Início</span>
       </div>
       <div class="nav-item" data-page="control" onclick="openPage('control')">
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
@@ -1087,7 +912,7 @@
       </div>
       <div class="nav-item" data-page="transactions" onclick="openPage('transactions')">
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
-        <span>Transações</span>
+        <span>Lançamentos</span>
       </div>
       <div class="nav-item" data-page="calendar" onclick="openPage('calendar')">
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>

@@ -539,6 +539,16 @@
     #conta-mes-report .conta-linhas { padding: 0; }
     #conta-mes-report .conta-alerta { margin: 8px 0 0; }
 
+    .month-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; border-radius: 16px; background: linear-gradient(145deg, #1a3649 0%, #132a3c 100%); border: 1px solid rgba(0, 180, 160, 0.15); }
+    .month-bar-btn { width: 40px; height: 40px; border-radius: 12px; background: rgba(0, 180, 160, 0.1); color: #00d4b8; display: flex; align-items: center; justify-content: center; border: 0; cursor: pointer; flex-shrink: 0; }
+    .month-bar-center { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+    .month-bar-label { font-family: 'Space Grotesk', sans-serif; font-size: 17px; font-weight: 700; color: #fff; }
+    .month-bar-today { font-size: 11px; color: #00b4a0; background: none; border: 0; font-weight: 700; cursor: pointer; margin-top: 2px; padding: 0; }
+    .totais-mes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .totais-item { padding: 10px; border-radius: 14px; background: rgba(19, 42, 60, 0.82); border: 1px solid rgba(0, 180, 160, 0.08); display: flex; flex-direction: column; gap: 3px; min-width: 0; cursor: pointer; }
+    .totais-item span { font-size: 10px; color: #6b8a99; text-transform: uppercase; letter-spacing: .03em; }
+    .totais-item b { font-size: 13px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
     /* Relatório: fluxo por data */
     .fluxo-opening, .fluxo-total { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(13, 31, 45, 0.88); font-size: 12px; color: #86a8b7; }
     .fluxo-opening { margin-bottom: 10px; }

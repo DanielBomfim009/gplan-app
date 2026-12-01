@@ -13,7 +13,7 @@
 const CONFIG = window.GPLAN_CONFIG || {};
 const SUPABASE_URL = String(CONFIG.supabaseUrl || '').trim();
 const SUPABASE_KEY = String(CONFIG.supabaseKey || '').trim();
-const APP_VERSION = '5.5.1';
+const APP_VERSION = '5.6.0';
 const PAGE_SIZE = 1000;
 const RECORRENCIA_MESES = 12;
 const LS_NOTIF = 'gplan2:avisos';
@@ -78,9 +78,9 @@ const State = {
   selectedAccountId: 'checking',
   isRecurring: false,
   controlFilter: 'all',
-  controlPeriod: 'month',
+  controlPeriod: 'custom',
   controlCustomDate: new Date(),
-  dashboardPeriod: 'month',
+  dashboardPeriod: 'custom',
   dashboardCustomDate: new Date(),
   txCustomDate: new Date(),
   reportCustomDate: new Date(),
@@ -2001,6 +2001,7 @@ function scheduleRender() {
 }
 
 function renderAll() {
+  updateMonthBars();
   updateDashboard();
   renderTransactions();
   renderControlPage();
@@ -2059,7 +2060,7 @@ function updateDashboard() {
   const sav = document.getElementById('dash-savings');
   if (sav) { sav.textContent = formatMoney(health.realBalance); sav.className = `value ${health.realBalance >= 0 ? 'text-brand' : 'text-expense'}`; }
   const bal = document.getElementById('dash-balance');
-  if (bal) bal.className = `value ${balance >= 0 ? 'text-brand' : 'text-expense'}`;
+  if (bal) bal.className = balance >= 0 ? 'text-brand' : 'text-expense';
   safeSetText('health-period-label', getMonthLabel(insightBaseDate));
 
   const pendingIncome = visibleTx.filter(t => t.type === 'income' && t.status === 'pending').reduce((s, t) => s + t.amount, 0);
@@ -2080,6 +2081,7 @@ function updateDashboard() {
 
   renderCategories(visibleTx, expense);
   renderRecentTransactions(visibleTx);
+  renderNextPending(visibleTx);
 }
 
 function renderCategories(transactions, totalExpense) {
@@ -2109,6 +2111,33 @@ function renderCategories(transactions, totalExpense) {
         </div>
         <div class="h-1.5 rounded-full overflow-hidden" style="background: rgba(19, 42, 60, 0.8)">
           <div class="h-full rounded-full transition-all" style="width: ${pct}%; background: ${cat.color}"></div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function renderNextPending(transactions) {
+  const listEl = document.getElementById('dash-next-list');
+  const emptyEl = document.getElementById('dash-next-empty');
+  if (!listEl || !emptyEl) return;
+  const items = sortTransactionsByDateAsc(transactions.filter(t => t.status === 'pending')).slice(0, 6);
+  if (!items.length) { emptyEl.classList.remove('hidden'); listEl.classList.add('hidden'); return; }
+  emptyEl.classList.add('hidden');
+  listEl.classList.remove('hidden');
+  const today = todayInput();
+  listEl.innerHTML = items.map(t => {
+    const income = t.type === 'income';
+    const late = effectiveDate(t) < today;
+    return `
+      <div class="tx-item" onclick="editTransaction('${escapeJsString(t.id)}')">
+        ${txIconHtml(t.type)}
+        <div class="tx-content">
+          <p class="tx-title">${escapeHtml(t.description)}${installmentBadge(t)}</p>
+          <p class="tx-sub">${late ? '<span class="text-expense font-semibold">atrasado · </span>' : ''}${formatDate(effectiveDate(t))}${dueSuffix(t)}${partialSuffix(t)}</p>
+        </div>
+        <div class="flex items-center gap-2 flex-shrink-0">
+          <span class="text-sm font-semibold ${income ? 'text-income' : 'text-expense'}">${income ? '+' : '-'}${formatMoney(t.amount)}</span>
+          <button onclick="event.stopPropagation(); toggleTransactionStatus('${escapeJsString(t.id)}')" class="toggle-status-btn pending">${income ? 'Receber' : 'Pagar'}</button>
         </div>
       </div>`;
   }).join('');
@@ -2610,14 +2639,13 @@ function selectCalendarDay(dateStr) {
 function clearCalendarFilter() { State.calendarSelectedDate = null; renderCalendar(); }
 
 function calToday() {
-  const today = new Date();
-  calDate = new Date(today.getFullYear(), today.getMonth(), 1);
+  setSharedMonth(new Date());
   State.calendarSelectedDate = todayInput();
   renderCalendar();
 }
 
-function calPrev() { calDate = new Date(calDate.getFullYear(), calDate.getMonth() - 1, 1); State.calendarSelectedDate = null; renderCalendar(); }
-function calNext() { calDate = new Date(calDate.getFullYear(), calDate.getMonth() + 1, 1); State.calendarSelectedDate = null; renderCalendar(); }
+function calPrev() { shiftSharedMonth(-1); }
+function calNext() { shiftSharedMonth(1); }
 
 function updateCalendarSummary(monthTx) {
   const listEl = document.getElementById('cal-day-list');
@@ -2917,15 +2945,41 @@ function setMonthInput(id, date) {
   if (input) input.value = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 }
 
-function setDashboardCurrentMonth() {
-  const now = new Date();
-  State.dashboardPeriod = 'month';
-  State.dashboardCustomDate = new Date(now.getFullYear(), now.getMonth(), 1);
-  closeDashboardMonthPicker();
-  setMonthInput('dashboard-date-input', now);
-  closeAllDropdowns();
-  updateDashboard();
+// Um mês só para todas as abas (Início, Controle, Lançamentos, Calendário, Relatórios).
+const sharedMonth = () => State.dashboardCustomDate || new Date();
+
+function setSharedMonth(date, { render = true } = {}) {
+  const base = date instanceof Date ? date : (parseLocalDate(date) || new Date());
+  const d = new Date(base.getFullYear(), base.getMonth(), 1);
+  State.dashboardPeriod = 'custom';
+  State.dashboardCustomDate = new Date(d);
+  State.txCustomDate = new Date(d);
+  State.reportCustomDate = new Date(d);
+  State.controlPeriod = 'custom';
+  State.controlCustomDate = new Date(d);
+  calDate = new Date(d);
+  State.calendarSelectedDate = null;
+  ['dashboard-date-input', 'tx-date-input', 'report-date-input', 'control-date-input'].forEach(id => setMonthInput(id, d));
+  safeSetText('control-period-label', getMonthLabel(d));
+  updateMonthBars();
+  if (render) renderAll();
 }
+
+function shiftSharedMonth(delta) {
+  const d = sharedMonth();
+  setSharedMonth(new Date(d.getFullYear(), d.getMonth() + delta, 1));
+}
+
+function updateMonthBars() {
+  const d = sharedMonth();
+  const label = getMonthLabel(d);
+  const now = new Date();
+  const isCurrent = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+  document.querySelectorAll('.month-bar-label').forEach(el => { el.textContent = label.charAt(0).toUpperCase() + label.slice(1); });
+  document.querySelectorAll('.month-bar-today').forEach(el => el.classList.toggle('hidden', isCurrent));
+}
+
+function setDashboardCurrentMonth() { setSharedMonth(new Date()); }
 
 function closeDashboardMonthPicker() { document.getElementById('dashboard-month-picker')?.classList.add('hidden'); }
 
@@ -2943,21 +2997,8 @@ function openDashboardMonthPicker() {
   updateDashboard();
 }
 
-function updateDashboardFromInput(val) {
-  if (!val) return;
-  const [y, m] = val.split('-');
-  State.dashboardCustomDate = new Date(Number(y), Number(m) - 1, 1);
-  State.dashboardPeriod = 'custom';
-  closeDashboardMonthPicker();
-  updateDashboard();
-}
-
-function changeDashboardMonth(delta) {
-  State.dashboardCustomDate.setMonth(State.dashboardCustomDate.getMonth() + delta);
-  setMonthInput('dashboard-date-input', State.dashboardCustomDate);
-  State.dashboardPeriod = 'custom';
-  updateDashboard();
-}
+function updateDashboardFromInput(val) { if (!val) return; const [y, m] = val.split('-'); closeDashboardMonthPicker(); setSharedMonth(new Date(Number(y), Number(m) - 1, 1)); }
+function changeDashboardMonth(delta) { shiftSharedMonth(delta); }
 
 function getDashboardPeriodContext() {
   const now = new Date();
@@ -2979,16 +3020,16 @@ function initTxDatePicker() { setMonthInput('tx-date-input', State.txCustomDate)
 function updateTxPeriodContext() { safeSetText('tx-context-period', getMonthLabel(State.txCustomDate)); safeSetText('tx-context-detail', 'Lançamentos do período selecionado.'); }
 function closeTxMonthPicker() { document.getElementById('tx-month-picker')?.classList.add('hidden'); }
 function toggleTxMonthPicker() { setMonthInput('tx-date-input', State.txCustomDate); document.getElementById('tx-month-picker')?.classList.toggle('hidden'); closeAllDropdowns(); }
-function setTxCurrentMonth() { const now = new Date(); State.txCustomDate = new Date(now.getFullYear(), now.getMonth(), 1); setMonthInput('tx-date-input', now); closeTxMonthPicker(); renderTransactions(); }
-function updateTxFromInput(val) { if (!val) return; const [y, m] = val.split('-'); State.txCustomDate = new Date(Number(y), Number(m) - 1, 1); closeTxMonthPicker(); renderTransactions(); }
-function changeTxMonth(delta) { State.txCustomDate.setMonth(State.txCustomDate.getMonth() + delta); setMonthInput('tx-date-input', State.txCustomDate); renderTransactions(); }
+function setTxCurrentMonth() { closeTxMonthPicker(); setSharedMonth(new Date()); }
+function updateTxFromInput(val) { if (!val) return; const [y, m] = val.split('-'); closeTxMonthPicker(); setSharedMonth(new Date(Number(y), Number(m) - 1, 1)); }
+function changeTxMonth(delta) { shiftSharedMonth(delta); }
 
 function initControlDatePicker() {
   setMonthInput('control-date-input', State.controlCustomDate);
   if (State.controlPeriod === 'custom') safeSetText('control-period-label', getMonthLabel(State.controlCustomDate));
 }
-function updateControlFromInput(val) { if (!val) return; const [y, m] = val.split('-'); State.controlCustomDate = new Date(Number(y), Number(m) - 1, 1); State.controlPeriod = 'custom'; safeSetText('control-period-label', getMonthLabel(State.controlCustomDate)); closeControlMonthPicker(); renderControlPage(); }
-function changeControlMonth(delta) { State.controlCustomDate.setMonth(State.controlCustomDate.getMonth() + delta); setMonthInput('control-date-input', State.controlCustomDate); State.controlPeriod = 'custom'; safeSetText('control-period-label', getMonthLabel(State.controlCustomDate)); renderControlPage(); }
+function updateControlFromInput(val) { if (!val) return; const [y, m] = val.split('-'); closeControlMonthPicker(); setSharedMonth(new Date(Number(y), Number(m) - 1, 1)); }
+function changeControlMonth(delta) { shiftSharedMonth(delta); }
 function closeControlMonthPicker() { document.getElementById('control-month-picker')?.classList.add('hidden'); }
 function openControlMonthPicker() { initControlDatePicker(); document.getElementById('control-month-picker')?.classList.remove('hidden'); }
 
@@ -2996,9 +3037,9 @@ function initReportDatePicker() { setMonthInput('report-date-input', State.repor
 function updateReportPeriodContext() { safeSetText('report-context-period', getMonthLabel(State.reportCustomDate)); safeSetText('report-context-detail', 'Indicadores do período selecionado.'); }
 function closeReportMonthPicker() { document.getElementById('report-month-picker')?.classList.add('hidden'); }
 function toggleReportMonthPicker() { setMonthInput('report-date-input', State.reportCustomDate); document.getElementById('report-month-picker')?.classList.toggle('hidden'); closeAllDropdowns(); }
-function setReportCurrentMonth() { const now = new Date(); State.reportCustomDate = new Date(now.getFullYear(), now.getMonth(), 1); setMonthInput('report-date-input', now); closeReportMonthPicker(); renderReports(); }
-function updateReportFromInput(val) { if (!val) return; const [y, m] = val.split('-'); State.reportCustomDate = new Date(Number(y), Number(m) - 1, 1); closeReportMonthPicker(); renderReports(); }
-function changeReportMonth(delta) { State.reportCustomDate.setMonth(State.reportCustomDate.getMonth() + delta); setMonthInput('report-date-input', State.reportCustomDate); renderReports(); }
+function setReportCurrentMonth() { closeReportMonthPicker(); setSharedMonth(new Date()); }
+function updateReportFromInput(val) { if (!val) return; const [y, m] = val.split('-'); closeReportMonthPicker(); setSharedMonth(new Date(Number(y), Number(m) - 1, 1)); }
+function changeReportMonth(delta) { shiftSharedMonth(delta); }
 
 function toggleDropdown(id) {
   const dropdown = document.getElementById(`dropdown-${id}`);
