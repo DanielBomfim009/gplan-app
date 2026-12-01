@@ -13,7 +13,7 @@
 const CONFIG = window.GPLAN_CONFIG || {};
 const SUPABASE_URL = String(CONFIG.supabaseUrl || '').trim();
 const SUPABASE_KEY = String(CONFIG.supabaseKey || '').trim();
-const APP_VERSION = '5.3.6';
+const APP_VERSION = '5.3.7';
 const PAGE_SIZE = 1000;
 const RECORRENCIA_MESES = 12;
 const LS_NOTIF = 'gplan2:avisos';
@@ -2397,8 +2397,7 @@ function buildDailyFlow(counted, opening = 0, preview = [], monthKey = '') {
   counted.forEach(t => {
     let key = isDateInput(fluxoDate(t)) ? fluxoDate(t) : effectiveDate(t);
     if (!isDateInput(key)) return;
-    if (monthKey && key.slice(0, 7) < monthKey) key = `${monthKey}-00`;
-    else if (monthKey && key.slice(0, 7) > monthKey) key = effectiveDate(t);
+    if (monthKey && key.slice(0, 7) !== monthKey) key = effectiveDate(t); // venceu em outro mês: fica no dia do pagamento
     slot(key).items.push(t);
   });
   preview.forEach(t => { if (isDateInput(t.date)) slot(t.date).preview.push(t); });
@@ -2437,7 +2436,7 @@ function renderFluxo() {
   const monthKey = getMonthKeyFromDate(State.reportCustomDate);
   const monthOf = (t) => (isDateInput(effectiveDate(t)) ? effectiveDate(t).slice(0, 7) : '');
   const counted = State.transactions.filter(t => monthOf(t) === monthKey);
-  const preview = State.transactions.filter(t => isDateInput(t.date) && t.date.slice(0, 7) === monthKey && monthOf(t) > monthKey);
+  const preview = []; // pedido do dono (26/11): sem itens em cinza do mês seguinte
   const opening = fluxoCarry
     ? round2(State.transactions.filter(t => monthOf(t) && monthOf(t) < monthKey).reduce((s, t) => s + (t.type === 'income' ? t.amount : -t.amount), 0))
     : 0;
