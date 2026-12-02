@@ -13,7 +13,7 @@
 const CONFIG = window.GPLAN_CONFIG || {};
 const SUPABASE_URL = String(CONFIG.supabaseUrl || '').trim();
 const SUPABASE_KEY = String(CONFIG.supabaseKey || '').trim();
-const APP_VERSION = '5.8.0';
+const APP_VERSION = '5.9.0';
 const PAGE_SIZE = 1000;
 const RECORRENCIA_MESES = 12;
 const LS_NOTIF = 'gplan2:avisos';
@@ -2070,7 +2070,8 @@ const monthNameOfKey = (key) => MONTH_NAMES[Number(String(key).slice(5, 7)) - 1]
 const previousMonthKey = (key) => getMonthKeyFromDate(new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 2, 1));
 
 // Fotografia do mês escolhido, como uma conta de papel:
-//   Dinheiro hoje (tudo o que já entrou menos tudo o que já saiu, de qualquer mês)
+//   Saldo atual (tudo o que já entrou menos tudo o que já saiu, de qualquer mês; como numa
+//   conta corrente, conta em aberto só desconta quando é marcada como paga)
 //   +/- o que ainda está em aberto ANTES do mês (atrasados; nos meses futuros, também os meses do meio)
 //   + o que falta receber no mês - o que falta pagar no mês
 //   = sobra (ou falta) no fim do mês.
@@ -2135,6 +2136,11 @@ function renderMonthEquation(containerId, p, { header = true } = {}) {
     return;
   }
   const sobra = p.end >= 0;
+  // previsão dia a dia: avisa o primeiro dia em que o saldo previsto fica negativo
+  const neg = buildStatement(p.monthKey).rows.find(r => r.projected && r.after < 0);
+  let alerta = '';
+  if (neg) alerta = `Atenção: no dia ${formatDayMonth(neg.day)} o saldo previsto fica negativo (${money(neg.after)})${sobra ? `, e volta ao positivo até o fim de ${mes}` : ` e ${mes} termina em ${money(p.end)}`}. Veja o dia a dia em Relatórios.`;
+  else if (!sobra) alerta = `O saldo previsto está negativo (${money(p.end)}).`;
   const beforeNet = round2(p.beforeIncome - p.beforeExpense);
   const beforeLabel = p.mode === 'current' ? 'Atrasados de meses anteriores' : `Ainda em aberto até ${monthNameOfKey(previousMonthKey(p.monthKey))}`;
   const beforeRow = p.beforeCount ? `
@@ -2145,76 +2151,23 @@ function renderMonthEquation(containerId, p, { header = true } = {}) {
   box.innerHTML = `${head}
     <div class="conta-linhas">
       <div class="conta-linha">
-        <div class="conta-texto"><strong>Dinheiro hoje</strong><span>Tudo o que já entrou (${formatMoney(p.cashIncome)}) menos tudo o que já saiu (${formatMoney(p.cashExpense)}), de qualquer mês</span><button type="button" class="conta-acertar" onclick="openBalanceAdjust()">Não bate com o banco? Acertar</button></div>
+        <div class="conta-texto"><strong>Saldo atual</strong><span>Já entrou ${formatMoney(p.cashIncome)} e já saiu ${formatMoney(p.cashExpense)}. Conta em aberto só desconta quando você marca como paga.</span></div>
         <b class="${p.cash >= 0 ? 'text-brand' : 'text-expense'}">${money(p.cash)}</b>
       </div>${beforeRow}
       <button type="button" class="conta-linha" onclick="openPage('control'); switchControlTab('income')">
-        <div class="conta-texto"><strong>+ Falta receber em ${mes}</strong><span>${itens(p.pendingIncomeCount)} ainda ${vai(p.pendingIncomeCount)} entrar</span></div>
+        <div class="conta-texto"><strong>+ A receber em ${mes}</strong><span>${itens(p.pendingIncomeCount)} ainda ${vai(p.pendingIncomeCount)} entrar</span></div>
         <b class="text-income">+ ${formatMoney(p.pendingIncome)}</b>
       </button>
       <button type="button" class="conta-linha" onclick="openPage('control'); switchControlTab('expense')">
-        <div class="conta-texto"><strong>- Falta pagar em ${mes}</strong><span>${itens(p.pendingExpenseCount)} ainda ${vai(p.pendingExpenseCount)} sair</span></div>
+        <div class="conta-texto"><strong>- A pagar em ${mes}</strong><span>${itens(p.pendingExpenseCount)} ainda ${vai(p.pendingExpenseCount)} sair</span></div>
         <b class="text-expense">- ${formatMoney(p.pendingExpense)}</b>
       </button>
       <div class="conta-linha total">
-        <div class="conta-texto"><strong>= ${sobra ? 'Sobra' : 'Falta'} no fim de ${mes}</strong><span>Se tudo for recebido e pago</span></div>
+        <div class="conta-texto"><strong>= Saldo previsto no fim de ${mes}</strong><span>Se tudo for recebido e pago</span></div>
         <b class="${sobra ? 'text-brand' : 'text-expense'}">${money(p.end)}</b>
       </div>
     </div>
-    ${sobra ? '' : `<p class="conta-alerta">Hoje vocês têm ${money(p.cash)}. Somando o que falta receber e tirando o que falta pagar até o fim de ${mes}, faltam ${formatMoney(Math.abs(p.end))}.</p>`}`;
-}
-
-// "Não bate com o banco? Acertar": a pessoa diz quanto tem de verdade e o app lança a
-// diferença como "Ajuste de saldo", já recebido/pago, com a data de hoje.
-function balanceAdjustTarget() {
-  const raw = document.getElementById('ajuste-amount')?.value || '';
-  if (!raw.replace(/\D/g, '')) return null;
-  const value = round2(parseMoney(raw));
-  return document.getElementById('ajuste-negativo')?.checked ? -value : value;
-}
-
-function updateBalanceAdjustPreview() {
-  const el = document.getElementById('ajuste-preview');
-  if (!el) return;
-  const target = balanceAdjustTarget();
-  if (target === null) { el.textContent = ''; return; }
-  const diff = round2(target - cashBalance());
-  if (Math.abs(diff) < 0.005) el.textContent = 'Já está igual. Nada a lançar.';
-  else if (diff > 0) el.textContent = `O app vai lançar "Ajuste de saldo": receita de ${formatMoney(diff)}, já recebida, com a data de hoje.`;
-  else el.textContent = `O app vai lançar "Ajuste de saldo": despesa de ${formatMoney(-diff)}, já paga, com a data de hoje.`;
-}
-
-function openBalanceAdjust() {
-  const cash = cashBalance();
-  safeSetText('ajuste-info', `O app mostra ${cash < 0 ? '- ' : ''}${formatMoney(Math.abs(cash))}: tudo o que já entrou menos tudo o que já saiu. Quanto vocês têm de verdade hoje? Some o saldo do banco com o dinheiro guardado fora dele que você quer que o app conte.`);
-  document.getElementById('ajuste-amount').value = '';
-  const neg = document.getElementById('ajuste-negativo');
-  if (neg) neg.checked = false;
-  updateBalanceAdjustPreview();
-  document.getElementById('modal-ajuste')?.classList.add('active');
-  syncBodyLock();
-  setTimeout(() => document.getElementById('ajuste-amount')?.focus(), 120);
-}
-
-function closeBalanceAdjust() { document.getElementById('modal-ajuste')?.classList.remove('active'); syncBodyLock(); }
-
-function confirmBalanceAdjust(e) {
-  e?.preventDefault?.();
-  const target = balanceAdjustTarget();
-  if (target === null) { showToast('Informe quanto vocês têm hoje.', 'error'); return; }
-  const diff = round2(target - cashBalance());
-  if (Math.abs(diff) < 0.005) { closeBalanceAdjust(); showToast('Já está igual ao banco. Nada foi lançado.', 'info'); return; }
-  const account = State.accounts.find(a => !isCard(a)) || State.accounts[0];
-  const tx = {
-    id: newId(), type: diff > 0 ? 'income' : 'expense', amount: Math.abs(diff), description: 'Ajuste de saldo',
-    date: todayInput(), payDate: null, category: 'other', accountId: account?.id || 'checking', paymentMethod: 'pix',
-    status: 'paid', recurring: false, recurringId: null, parcela: null, parcelas: null, isRecurringInstance: false
-  };
-  upsertLocalTransactions([tx]);
-  enqueue({ table: 'lancamentos', kind: 'upsert', rows: [txToRow(tx)] });
-  closeBalanceAdjust();
-  renderAll();
-  showToast(`Lancei um Ajuste de saldo de ${formatMoney(Math.abs(diff))}. O Dinheiro hoje agora é ${target < 0 ? '- ' : ''}${formatMoney(Math.abs(target))}.`, 'success', 6000, { title: 'Saldo acertado' });
+    ${alerta ? `<p class="conta-alerta">${alerta}</p>` : ''}`;
 }
 
 function buildDashboardInsights(transactions, picture = null) {
@@ -2781,52 +2734,59 @@ function renderReports() {
   }
 }
 
-// Fluxo por data: cada dia com movimento, com o que entra, o que sai e o que
-// sobra (ou falta) para a próxima data. O que falta num dia vira "acumulado"
-// e é abatido na próxima data em que entra dinheiro.
-let fluxoCarry = (() => { try { return localStorage.getItem('gplan2:fluxo_carry') !== '0'; } catch (_) { return true; } })();
+// Dia a dia = EXTRATO DE CONTA CORRENTE com a previsão dos próximos dias (igual aos apps de
+// controle financeiro: saldo atual x saldo previsto):
+//  - o que já foi recebido/pago fica no dia em que aconteceu (nunca depois de hoje);
+//  - o que está em aberto fica no dia do vencimento, como PREVISTO (atrasado = hoje);
+//  - o saldo começa com o do fim do mês anterior e vai acumulando de um dia para o outro.
+// A despesa fica no dia do VENCIMENTO e a receita no dia previsto (decisão do dono, 13/11/2026);
+// se vence em outro mês, fica no dia do pagamento. Compra no cartão: no vencimento da fatura.
 let fluxoOpenDate = null;
-
-// No fluxo por data, tudo entra pela PRIMEIRA data do lançamento: a despesa no dia
-// do vencimento e a receita no dia previsto, mesmo que o pagamento ou o recebimento
-// estejam marcados para depois (decisão do dono, 13/11/2026).
 const fluxoDate = (t) => (t.date || '');
 
-// Cada lançamento conta no mês em que é pago/recebido (igual ao Painel, Transações e
-// Resumo) e fica no dia do VENCIMENTO. Vencidos em meses anteriores: linha "Antes".
-// Pago antes de vencer (vencimento no mês seguinte): fica no dia do pagamento.
-function buildDailyFlow(counted, opening = 0, preview = [], monthKey = '') {
-  const byDate = new Map();
-  const slot = (key) => { if (!byDate.has(key)) byDate.set(key, { items: [], preview: [] }); return byDate.get(key); };
-  counted.forEach(t => {
-    let key = isDateInput(fluxoDate(t)) ? fluxoDate(t) : effectiveDate(t);
-    if (!isDateInput(key)) return;
-    if (monthKey && key.slice(0, 7) !== monthKey) key = effectiveDate(t); // venceu em outro mês: fica no dia do pagamento
-    slot(key).items.push(t);
-  });
-  preview.forEach(t => { if (isDateInput(t.date)) slot(t.date).preview.push(t); });
-  let running = round2(opening);
-  const sum = (list, type) => round2(list.filter(t => t.type === type).reduce((s, t) => s + t.amount, 0));
-  return [...byDate.keys()].sort().map(key => {
-    const { items: raw, preview: rawPreview } = byDate.get(key);
-    const items = sortTransactionsByDateAsc(raw);
-    const later = sortTransactionsByDateAsc(rawPreview);
-    const income = sum(items, 'income');
-    const expense = sum(items, 'expense');
-    const before = running;
-    running = round2(before + income - expense);
-    return {
-      key, items, later, income, expense, before, after: running,
-      laterIncome: sum(later, 'income'), laterExpense: sum(later, 'expense'),
-      pending: items.filter(t => t.status === 'pending').length
-    };
-  });
+function placeDate(t) {
+  const eff = effectiveDate(t);
+  if (cardOf(t)) return eff;
+  const due = fluxoDate(t);
+  return isDateInput(due) && isDateInput(eff) && due.slice(0, 7) === eff.slice(0, 7) ? due : eff;
 }
 
-function toggleFluxoCarry() {
-  fluxoCarry = !fluxoCarry;
-  try { localStorage.setItem('gplan2:fluxo_carry', fluxoCarry ? '1' : '0'); } catch (_) { /* ok */ }
-  renderReports();
+function statementDay(t, today = todayInput()) {
+  const d = placeDate(t);
+  if (!isDateInput(d)) return '';
+  if (t.status === 'paid') return d > today ? today : d;
+  return d < today ? today : d;
+}
+
+function buildStatement(monthKey, transactions = State.transactions, today = todayInput()) {
+  const signed = (t) => (t.type === 'income' ? t.amount : -t.amount);
+  let opening = 0;
+  const groups = new Map();
+  transactions.forEach(t => {
+    const day = statementDay(t, today);
+    if (!day) return;
+    const key = day.slice(0, 7);
+    if (key < monthKey) { opening += signed(t); return; }
+    if (key !== monthKey) return;
+    const projected = t.status === 'pending';
+    const id = `${day}${projected ? '+' : ''}`; // no mesmo dia: primeiro o que aconteceu, depois o previsto
+    if (!groups.has(id)) groups.set(id, { id, day, projected, items: [] });
+    groups.get(id).items.push(t);
+  });
+  let running = round2(opening);
+  const sum = (list, type) => round2(list.filter(t => t.type === type).reduce((s, t) => s + t.amount, 0));
+  const rows = [...groups.values()].sort((a, b) => (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0))).map(g => {
+    const income = sum(g.items, 'income');
+    const expense = sum(g.items, 'expense');
+    const before = running;
+    running = round2(before + income - expense);
+    return { ...g, items: sortTransactionsByDateAsc(g.items), income, expense, before, after: running };
+  });
+  const todayKey = today.slice(0, 7);
+  return {
+    monthKey, today, rows, opening: round2(opening), end: running,
+    mode: monthKey < todayKey ? 'past' : (monthKey === todayKey ? 'current' : 'future')
+  };
 }
 
 function toggleFluxoDate(key) {
@@ -2837,55 +2797,67 @@ function toggleFluxoDate(key) {
 function renderFluxo() {
   const box = document.getElementById('report-fluxo');
   if (!box) return;
-  const monthKey = getMonthKeyFromDate(State.reportCustomDate);
-  const monthOf = (t) => (isDateInput(effectiveDate(t)) ? effectiveDate(t).slice(0, 7) : '');
-  const counted = State.transactions.filter(t => monthOf(t) === monthKey);
-  const preview = []; // pedido do dono (26/11): sem itens em cinza do mês seguinte
-  const opening = fluxoCarry
-    ? round2(State.transactions.filter(t => monthOf(t) && monthOf(t) < monthKey).reduce((s, t) => s + (t.type === 'income' ? t.amount : -t.amount), 0))
-    : 0;
-  const rows = buildDailyFlow(counted, opening, preview, monthKey);
-  const carryBtn = document.getElementById('fluxo-carry-btn');
-  if (carryBtn) carryBtn.textContent = fluxoCarry ? 'Começar o mês do zero' : 'Trazer saldo dos meses anteriores';
-  if (!rows.length) { box.innerHTML = '<p class="text-center text-sm text-[#6b8a99]">Sem lançamentos neste mês.</p>'; return; }
-  const weekday = (key) => (parseLocalDate(key)?.toLocaleDateString('pt-BR', { weekday: 'short' }) || '').replace('.', '');
-  const shortMonth = (t) => (parseLocalDate(effectiveDate(t))?.toLocaleDateString('pt-BR', { month: 'short' }) || '').replace('.', '');
+  const st = buildStatement(getMonthKeyFromDate(State.reportCustomDate));
+  const mes = monthNameOfKey(st.monthKey);
   const money = (v) => `${v < 0 ? '- ' : ''}${formatMoney(Math.abs(v))}`;
-  const openingHtml = fluxoCarry
-    ? `<div class="fluxo-opening"><span>Vem dos meses anteriores</span><strong class="${opening >= 0 ? 'text-brand' : 'text-expense'}">${money(opening)}</strong></div>`
+  const tone = (v) => (v >= 0 ? 'text-brand' : 'text-expense');
+  const weekday = (key) => (parseLocalDate(key)?.toLocaleDateString('pt-BR', { weekday: 'short' }) || '').replace('.', '');
+  const openingHtml = `<div class="fluxo-opening"><span>${st.mode === 'future' ? `Saldo previsto no início de ${mes}` : `Saldo no início de ${mes}`}</span><strong class="${tone(st.opening)}">${money(st.opening)}</strong></div>`;
+  if (!st.rows.length) {
+    box.innerHTML = `${openingHtml}<p class="text-center text-sm text-[#6b8a99] py-3">Sem lançamentos neste mês.</p>`;
+    return;
+  }
+  const projected = st.rows.filter(r => r.projected);
+  const negative = projected.find(r => r.after < 0);
+  const lowest = projected.reduce((m, r) => (!m || r.after < m.after ? r : m), null);
+  const alertHtml = negative
+    ? `<div class="fluxo-aviso">Atenção: no dia ${formatDayMonth(negative.day)} o saldo previsto fica negativo (${money(negative.after)})${lowest && lowest.id !== negative.id ? `; o dia mais apertado é ${formatDayMonth(lowest.day)} (${money(lowest.after)})` : ''}.</div>`
     : '';
-  const itemHtml = (t, later) => `<div class="fluxo-item${later ? ' later' : ''}"><span class="fluxo-item-desc">${escapeHtml(t.description)}${t.parcelas ? ` ${t.parcela}/${t.parcelas}` : ''}${t.status === 'pending' && !later ? ' <em>pendente</em>' : ''}${later ? ` <em>conta em ${escapeHtml(shortMonth(t))} (${t.type === 'income' ? 'recebe' : 'paga'} ${formatDayMonth(t.payDate)})</em>` : (hasSeparatePayDate(t) ? ` <em>vence ${formatDayMonth(t.date)} · ${t.type === 'income' ? 'recebe' : 'paga'} ${formatDayMonth(t.payDate)}</em>` : '')}</span><span class="${t.type === 'income' ? 'text-income' : 'text-expense'}">${t.type === 'income' ? '+' : '-'}${formatMoney(t.amount)}</span></div>`;
-  const last = rows[rows.length - 1];
-  box.innerHTML = openingHtml + rows.map(r => {
-    const open = fluxoOpenDate === r.key;
-    const isBefore = r.key.endsWith('-00');
-    const laterMonth = r.later.length ? shortMonth(r.later[0]) : '';
+  const itemNote = (t) => {
+    const place = placeDate(t);
+    const moved = statementDay(t, st.today) !== place;
+    const card = cardOf(t);
+    if (t.status === 'pending' && moved) return ` <em>atrasado · era para ${formatDayMonth(place)}</em>`;
+    if (t.status === 'paid' && moved) return ` <em>${t.type === 'income' ? 'recebido' : 'pago'} antes · era para ${formatDayMonth(place)}</em>`;
+    if (card) return ` <em>fatura ${escapeHtml(card.name)}</em>`;
+    if (hasSeparatePayDate(t)) return ` <em>vence ${formatDayMonth(t.date)} · ${t.type === 'income' ? 'recebe' : 'paga'} ${formatDayMonth(t.payDate)}</em>`;
+    return '';
+  };
+  const itemHtml = (t) => `<div class="fluxo-item"><span class="fluxo-item-desc">${escapeHtml(t.description)}${t.parcelas ? ` ${t.parcela}/${t.parcelas}` : ''}${t.status === 'pending' ? ' <em>em aberto</em>' : ''}${itemNote(t)}</span><span class="${t.type === 'income' ? 'text-income' : 'text-expense'}">${t.type === 'income' ? '+' : '-'}${formatMoney(t.amount)}</span></div>`;
+  const rowHtml = (r) => {
+    const open = fluxoOpenDate === r.id;
     const carryIn = r.before > 0 ? `<span class="fluxo-carry text-brand">+ sobra anterior ${formatMoney(r.before)}</span>` : '';
     const carryOut = r.before < 0 ? `<span class="fluxo-carry text-expense">+ acumulado ${formatMoney(-r.before)}</span>` : '';
-    const laterIn = r.laterIncome ? `<span class="fluxo-carry fluxo-later">${formatMoney(r.laterIncome)} conta em ${escapeHtml(laterMonth)}</span>` : '';
-    const laterOut = r.laterExpense ? `<span class="fluxo-carry fluxo-later">${formatMoney(r.laterExpense)} conta em ${escapeHtml(laterMonth)}</span>` : '';
-    const saldoNote = r.after < 0
-      ? '<span class="fluxo-carry text-expense">falta: vai para a próxima data</span>'
+    const note = r.after < 0
+      ? `<span class="fluxo-carry text-expense">${r.projected ? `vai faltar ${formatMoney(-r.after)}` : 'conta no negativo'}</span>`
       : (r.before < 0 ? '<span class="fluxo-carry text-brand">acumulado quitado</span>' : '');
-    const items = open
-      ? `<div class="fluxo-items">${r.items.map(t => itemHtml(t, false)).join('')}${r.later.map(t => itemHtml(t, true)).join('')}</div>`
-      : '';
-    const dateCell = isBefore
-      ? '<div class="fluxo-date"><strong class="fluxo-before">Antes</strong><span>vencidos</span></div>'
-      : `<div class="fluxo-date"><strong>${r.key.slice(8, 10)}</strong><span>${escapeHtml(weekday(r.key))}</span>${r.pending ? `<em>${r.pending} pend.</em>` : ''}</div>`;
     return `
-      <div class="fluxo-row${open ? ' open' : ''}" data-fluxo-date="${r.key}">
-        <button type="button" class="fluxo-head" onclick="toggleFluxoDate('${r.key}')" aria-expanded="${open}">
-          ${dateCell}
+      <div class="fluxo-row${open ? ' open' : ''}${r.projected ? ' previsto' : ''}" data-fluxo-date="${r.id}">
+        <button type="button" class="fluxo-head" onclick="toggleFluxoDate('${r.id}')" aria-expanded="${open}">
+          <div class="fluxo-date"><strong>${r.day.slice(8, 10)}</strong><span>${escapeHtml(weekday(r.day))}</span>${r.projected ? '<em>previsto</em>' : ''}</div>
           <div class="fluxo-cols">
-            <div class="fluxo-col"><span class="fluxo-lbl">Entradas</span><span class="fluxo-val text-income">${formatMoney(r.income)}</span>${carryIn}${laterIn}</div>
-            <div class="fluxo-col"><span class="fluxo-lbl">Saídas</span><span class="fluxo-val text-expense">${formatMoney(r.expense)}</span>${carryOut}${laterOut}</div>
-            <div class="fluxo-col"><span class="fluxo-lbl">Saldo</span><span class="fluxo-val ${r.after >= 0 ? 'text-brand' : 'text-expense'}">${money(r.after)}</span>${saldoNote}</div>
+            <div class="fluxo-col"><span class="fluxo-lbl">Entradas</span><span class="fluxo-val text-income">${formatMoney(r.income)}</span>${carryIn}</div>
+            <div class="fluxo-col"><span class="fluxo-lbl">Saídas</span><span class="fluxo-val text-expense">${formatMoney(r.expense)}</span>${carryOut}</div>
+            <div class="fluxo-col"><span class="fluxo-lbl">${r.projected ? 'Saldo previsto' : 'Saldo'}</span><span class="fluxo-val ${tone(r.after)}">${money(r.after)}</span>${note}</div>
           </div>
         </button>
-        ${items}
+        ${open ? `<div class="fluxo-items">${r.items.map(itemHtml).join('')}</div>` : ''}
       </div>`;
-  }).join('') + `<div class="fluxo-total"><span>Fim do mês</span><strong class="${last.after >= 0 ? 'text-brand' : 'text-expense'}">${last.after >= 0 ? 'sobra ' : 'falta '}${formatMoney(Math.abs(last.after))}</strong></div>`;
+  };
+  let html = '';
+  let shownToday = st.mode !== 'current';
+  let realized = st.opening;
+  st.rows.forEach(r => {
+    if (!shownToday && r.projected) {
+      html += `<div class="fluxo-hoje"><span>Hoje, ${formatDayMonth(st.today)} · saldo atual</span><strong class="${tone(realized)}">${money(realized)}</strong></div>`;
+      shownToday = true;
+    }
+    html += rowHtml(r);
+    if (!r.projected) realized = r.after;
+  });
+  if (!shownToday) html += `<div class="fluxo-hoje"><span>Hoje, ${formatDayMonth(st.today)} · saldo atual</span><strong class="${tone(realized)}">${money(realized)}</strong></div>`;
+  box.innerHTML = alertHtml + openingHtml + html
+    + `<div class="fluxo-total"><span>${st.mode === 'past' ? `Saldo no fim de ${mes}` : `Saldo previsto no fim de ${mes}`}</span><strong class="${tone(st.end)}">${money(st.end)}</strong></div>`;
 }
 
 // Calendário
@@ -3009,7 +2981,7 @@ function renderSettingsAccounts() {
           <div class="account-summary-type">${escapeHtml(account.type)}${isCard(account) ? ` · fecha dia ${account.closeDay}, vence dia ${account.dueDay}` : ''}</div>
         </div>
       </div>
-      <div class="account-summary-balance${isCard(account) ? '' : (account.balance < 0 ? ' text-expense' : '')}">${isCard(account) ? `${formatMoney(account.openInvoice)}<small>em aberto</small>` : `${account.balance < 0 ? '- ' : ''}${formatMoney(Math.abs(account.balance))}<small>já entrou menos já saiu</small>`}</div>
+      <div class="account-summary-balance${isCard(account) ? '' : (account.balance < 0 ? ' text-expense' : '')}">${isCard(account) ? `${formatMoney(account.openInvoice)}<small>em aberto</small>` : `${account.balance < 0 ? '- ' : ''}${formatMoney(Math.abs(account.balance))}<small>saldo atual</small>`}</div>
     </div>`).join('');
 }
 
@@ -4470,7 +4442,6 @@ document.addEventListener('DOMContentLoaded', () => {
     closeModalGoalAdd();
     closeDeleteModal();
     closeModalAccount();
-    closeBalanceAdjust();
     document.getElementById('prompt-cancel')?.click();
   });
 });

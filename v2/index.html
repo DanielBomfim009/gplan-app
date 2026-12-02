@@ -589,7 +589,7 @@
             <div class="text-lg font-bold text-expense" id="report-total-expense">R$ 0,00</div>
           </div>
           <div class="text-center p-4 bg-[#0d1f2d] rounded-xl sm:col-span-2">
-            <div class="text-xs text-[#6b8a99] mb-1">Sobra prevista do mês (receitas menos despesas)</div>
+            <div class="text-xs text-[#6b8a99] mb-1">Resultado do mês (receitas menos despesas)</div>
             <div class="text-2xl font-bold text-brand" id="report-balance">R$ 0,00</div>
           </div>
         </div>
@@ -599,9 +599,8 @@
       <div class="card mt-4 mb-4 hidden" data-report-panel="fluxo">
         <div class="section-header">
           <h2 class="section-title">Dia a dia</h2>
-          <button type="button" id="fluxo-carry-btn" class="text-xs text-brand font-semibold text-right" onclick="toggleFluxoCarry()">Trazer saldo dos meses anteriores</button>
         </div>
-        <div class="px-4 pt-3 text-xs text-[#86a8b7] leading-5">Soma o mesmo que o Resumo: o que é pago ou recebido neste mês, dia a dia. O que faltou num dia vira acumulado na próxima data com receita. Toque numa data para ver os lançamentos.</div>
+        <div class="px-4 pt-3 text-xs text-[#86a8b7] leading-5">Como o extrato de uma conta corrente: o que já foi recebido ou pago fica no dia em que aconteceu. O que está em aberto aparece como <b>previsto</b> no dia do vencimento (atrasado fica em hoje), e o saldo vai acumulando de um dia para o outro. Toque numa data para ver os lançamentos.</div>
         <div class="p-4" id="report-fluxo"></div>
       </div>
 
@@ -1126,29 +1125,6 @@
         </div>
         <button type="submit" id="partial-ok" class="w-full py-3.5 bg-brand text-white font-semibold rounded-xl hover:bg-brand-light transition-colors">Confirmar</button>
         <button type="button" class="delete-option-btn cancel" onclick="closePartialModal()">Cancelar</button>
-      </form>
-    </div>
-  </div>
-
-  <!-- Modal: acertar o Dinheiro hoje com o banco -->
-  <div id="modal-ajuste" class="modal-overlay" style="z-index: 1250;" onclick="if(event.target === this) closeBalanceAdjust()">
-    <div class="modal-content">
-      <div class="modal-title-row">
-        <h2 class="font-display text-lg font-bold text-white">Acertar com o banco</h2>
-      </div>
-      <form id="ajuste-form" class="space-y-4" onsubmit="confirmBalanceAdjust(event)">
-        <p class="text-sm text-[#9fc2ce] leading-6" id="ajuste-info"></p>
-        <div>
-          <label for="ajuste-amount" class="text-xs text-[#6b8a99] font-medium mb-2 block">Quanto vocês têm hoje</label>
-          <div class="relative">
-            <span class="absolute left-4 top-1/2 -translate-y-1/2 text-[#6b8a99] font-medium">R$</span>
-            <input type="text" inputmode="numeric" id="ajuste-amount" class="input-styled pl-12 text-xl font-display font-bold" placeholder="0,00" oninput="formatCurrency(this); updateBalanceAdjustPreview()">
-          </div>
-          <label class="ajuste-neg"><input type="checkbox" id="ajuste-negativo" onchange="updateBalanceAdjustPreview()"> O saldo está negativo</label>
-        </div>
-        <p class="ajuste-preview" id="ajuste-preview"></p>
-        <button type="submit" id="ajuste-ok" class="w-full py-3.5 bg-brand text-white font-semibold rounded-xl hover:bg-brand-light transition-colors">Acertar</button>
-        <button type="button" class="delete-option-btn cancel" onclick="closeBalanceAdjust()">Cancelar</button>
       </form>
     </div>
   </div>
