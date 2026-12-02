@@ -1130,6 +1130,29 @@
     </div>
   </div>
 
+  <!-- Modal: acertar o Dinheiro hoje com o banco -->
+  <div id="modal-ajuste" class="modal-overlay" style="z-index: 1250;" onclick="if(event.target === this) closeBalanceAdjust()">
+    <div class="modal-content">
+      <div class="modal-title-row">
+        <h2 class="font-display text-lg font-bold text-white">Acertar com o banco</h2>
+      </div>
+      <form id="ajuste-form" class="space-y-4" onsubmit="confirmBalanceAdjust(event)">
+        <p class="text-sm text-[#9fc2ce] leading-6" id="ajuste-info"></p>
+        <div>
+          <label for="ajuste-amount" class="text-xs text-[#6b8a99] font-medium mb-2 block">Quanto vocês têm hoje</label>
+          <div class="relative">
+            <span class="absolute left-4 top-1/2 -translate-y-1/2 text-[#6b8a99] font-medium">R$</span>
+            <input type="text" inputmode="numeric" id="ajuste-amount" class="input-styled pl-12 text-xl font-display font-bold" placeholder="0,00" oninput="formatCurrency(this); updateBalanceAdjustPreview()">
+          </div>
+          <label class="ajuste-neg"><input type="checkbox" id="ajuste-negativo" onchange="updateBalanceAdjustPreview()"> O saldo está negativo</label>
+        </div>
+        <p class="ajuste-preview" id="ajuste-preview"></p>
+        <button type="submit" id="ajuste-ok" class="w-full py-3.5 bg-brand text-white font-semibold rounded-xl hover:bg-brand-light transition-colors">Acertar</button>
+        <button type="button" class="delete-option-btn cancel" onclick="closeBalanceAdjust()">Cancelar</button>
+      </form>
+    </div>
+  </div>
+
   <div id="modal-prompt" class="modal-overlay" style="z-index: 1255;">
     <div class="modal-content">
       <div class="modal-title-row">

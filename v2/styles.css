@@ -558,6 +558,14 @@
     .fatura-item-desc { color: #e8f4f8; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .fatura-item em { font-style: normal; font-size: 10px; color: #86a8b7; margin-left: 4px; }
 
+    .conta-acertar { align-self: flex-start; margin-top: 5px; padding: 0; background: none; border: 0; color: #00c9b1; font-size: 12px; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; font-family: inherit; }
+    .conta-nota { margin: 0 16px 14px; font-size: 12px; color: #86a8b7; line-height: 1.45; }
+    #conta-mes-report .conta-nota { margin: 8px 0 0; }
+    .account-summary-balance small { display: block; font-size: 10px; font-weight: 500; color: #6b8a99; text-align: right; }
+    .ajuste-neg { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; color: #9fc2ce; }
+    .ajuste-neg input { width: 16px; height: 16px; accent-color: #00b4a0; }
+    .ajuste-preview { font-size: 13px; color: #9fc2ce; line-height: 1.45; min-height: 18px; }
+
     /* Relatório: fluxo por data */
     .fluxo-opening, .fluxo-total { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(13, 31, 45, 0.88); font-size: 12px; color: #86a8b7; }
     .fluxo-opening { margin-bottom: 10px; }

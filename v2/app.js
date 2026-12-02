@@ -13,7 +13,7 @@
 const CONFIG = window.GPLAN_CONFIG || {};
 const SUPABASE_URL = String(CONFIG.supabaseUrl || '').trim();
 const SUPABASE_KEY = String(CONFIG.supabaseKey || '').trim();
-const APP_VERSION = '5.7.0';
+const APP_VERSION = '5.8.0';
 const PAGE_SIZE = 1000;
 const RECORRENCIA_MESES = 12;
 const LS_NOTIF = 'gplan2:avisos';
@@ -2017,14 +2017,27 @@ function getMonthTransactions(date) {
   return filterByDateRange(State.transactions, date, 'month');
 }
 
+// Saldo de cada carteira = só o que já entrou e já saiu (pendentes e meses futuros não contam).
+// Cartão de crédito mostra a fatura em aberto (compras ainda não pagas).
 function calculateAccountBalances(transactions) {
   return State.accounts.map(account => {
-    const balance = transactions.reduce((sum, tx) => {
-      if ((tx.accountId || State.accounts[0]?.id) !== account.id) return sum;
-      return sum + (tx.type === 'income' ? tx.amount : -tx.amount);
-    }, 0);
-    return { ...account, balance };
+    const mine = transactions.filter(tx => (tx.accountId || State.accounts[0]?.id) === account.id);
+    const openInvoice = round2(mine.filter(tx => tx.type === 'expense' && tx.status === 'pending').reduce((s, tx) => s + tx.amount, 0));
+    return { ...account, balance: cashTotals(mine).balance, openInvoice };
   });
+}
+
+// Dinheiro de verdade: tudo o que já entrou menos tudo o que já saiu, de QUALQUER mês.
+// É o número que tem de bater com o banco (mais o dinheiro guardado fora dele).
+function cashTotals(transactions = State.transactions) {
+  const paid = transactions.filter(t => t.status === 'paid');
+  const income = round2(paid.filter(t => t.type === 'income').reduce((s, t) => s + t.amount, 0));
+  const expense = round2(paid.filter(t => t.type === 'expense').reduce((s, t) => s + t.amount, 0));
+  return { income, expense, balance: round2(income - expense) };
+}
+
+function cashBalance(transactions = State.transactions) {
+  return cashTotals(transactions).balance;
 }
 
 function getBudgetSummary(transactions) {
@@ -2052,44 +2065,166 @@ function buildMonthlyHealth(transactions) {
   };
 }
 
-// "Como está o mês" em forma de conta, igual a uma conta de papel.
-function renderMonthEquation(containerId, transactions, { header = true } = {}) {
-  const box = document.getElementById(containerId);
-  if (!box) return;
-  const h = buildMonthlyHealth(transactions);
-  const itens = (n) => (n === 1 ? '1 item' : `${n} itens`);
-  const sobra = h.free >= 0;
-  box.innerHTML = `
-    ${header ? '<div class="section-header"><h2 class="section-title">Como está o mês</h2></div>' : ''}
-    <div class="conta-linhas">
-      <div class="conta-linha">
-        <div class="conta-texto"><strong>Dinheiro hoje</strong><span>Já recebido ${formatMoney(h.paidIncome)} menos já pago ${formatMoney(h.paidExpense)}</span></div>
-        <b class="${h.realBalance >= 0 ? 'text-brand' : 'text-expense'}">${h.realBalance < 0 ? '- ' : ''}${formatMoney(Math.abs(h.realBalance))}</b>
-      </div>
-      <button type="button" class="conta-linha" onclick="openPage('control'); switchControlTab('income')">
-        <div class="conta-texto"><strong>+ Falta receber</strong><span>${itens(h.pendingIncomeCount)} ainda ${h.pendingIncomeCount === 1 ? 'vai' : 'vão'} entrar</span></div>
-        <b class="text-income">+ ${formatMoney(h.pendingIncome)}</b>
-      </button>
-      <button type="button" class="conta-linha" onclick="openPage('control'); switchControlTab('expense')">
-        <div class="conta-texto"><strong>- Falta pagar</strong><span>${itens(h.pendingExpenseCount)} ainda ${h.pendingExpenseCount === 1 ? 'vai' : 'vão'} sair</span></div>
-        <b class="text-expense">- ${formatMoney(h.pendingExpense)}</b>
-      </button>
-      <div class="conta-linha total">
-        <div class="conta-texto"><strong>= ${sobra ? 'Sobra' : 'Falta'} no fim do mês</strong><span>Se tudo for recebido e pago</span></div>
-        <b class="${sobra ? 'text-brand' : 'text-expense'}">${sobra ? '' : '- '}${formatMoney(Math.abs(h.free))}</b>
-      </div>
-    </div>
-    ${sobra ? '' : `<p class="conta-alerta">Hoje você tem ${formatMoney(Math.max(0, h.realBalance))}, mas o que falta pagar é maior do que o que falta receber. Faltam ${formatMoney(Math.abs(h.free))} para fechar o mês.</p>`}`;
+const MONTH_NAMES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const monthNameOfKey = (key) => MONTH_NAMES[Number(String(key).slice(5, 7)) - 1] || '';
+const previousMonthKey = (key) => getMonthKeyFromDate(new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 2, 1));
+
+// Fotografia do mês escolhido, como uma conta de papel:
+//   Dinheiro hoje (tudo o que já entrou menos tudo o que já saiu, de qualquer mês)
+//   +/- o que ainda está em aberto ANTES do mês (atrasados; nos meses futuros, também os meses do meio)
+//   + o que falta receber no mês - o que falta pagar no mês
+//   = sobra (ou falta) no fim do mês.
+// Mês que já passou: só o resultado dele (recebido - pago naquele mês).
+function buildMonthPicture(monthKey, transactions = State.transactions) {
+  const keyOf = (t) => (isDateInput(effectiveDate(t)) ? effectiveDate(t).slice(0, 7) : '');
+  const todayKey = todayInput().slice(0, 7);
+  const total = (list) => round2(list.reduce((s, t) => s + t.amount, 0));
+  const pick = (list, type, status) => list.filter(t => t.type === type && t.status === status);
+  const inMonth = transactions.filter(t => keyOf(t) === monthKey);
+  const before = transactions.filter(t => t.status === 'pending' && keyOf(t) && keyOf(t) < monthKey);
+  const cash = cashTotals(transactions);
+  const p = {
+    monthKey,
+    mode: monthKey < todayKey ? 'past' : (monthKey === todayKey ? 'current' : 'future'),
+    cash: cash.balance,
+    cashIncome: cash.income,
+    cashExpense: cash.expense,
+    paidIncome: total(pick(inMonth, 'income', 'paid')),
+    paidExpense: total(pick(inMonth, 'expense', 'paid')),
+    pendingIncome: total(pick(inMonth, 'income', 'pending')),
+    pendingExpense: total(pick(inMonth, 'expense', 'pending')),
+    pendingIncomeCount: pick(inMonth, 'income', 'pending').length,
+    pendingExpenseCount: pick(inMonth, 'expense', 'pending').length,
+    beforeIncome: total(pick(before, 'income', 'pending')),
+    beforeExpense: total(pick(before, 'expense', 'pending')),
+    beforeCount: before.length
+  };
+  p.monthResult = round2(p.paidIncome - p.paidExpense);
+  p.start = round2(p.cash + p.beforeIncome - p.beforeExpense);
+  p.end = round2(p.start + p.pendingIncome - p.pendingExpense);
+  return p;
 }
 
-function buildDashboardInsights(transactions) {
+// "Como está o mês" em forma de conta, igual a uma conta de papel.
+function renderMonthEquation(containerId, p, { header = true } = {}) {
+  const box = document.getElementById(containerId);
+  if (!box || !p) return;
+  const itens = (n) => (n === 1 ? '1 item' : `${n} itens`);
+  const vai = (n) => (n === 1 ? 'vai' : 'vão');
+  const money = (v) => `${v < 0 ? '- ' : ''}${formatMoney(Math.abs(v))}`;
+  const mes = monthNameOfKey(p.monthKey);
+  const head = header ? '<div class="section-header"><h2 class="section-title">Como está o mês</h2></div>' : '';
+  if (p.mode === 'past') {
+    const aberto = p.pendingIncomeCount + p.pendingExpenseCount;
+    box.innerHTML = `${head}
+    <div class="conta-linhas">
+      <div class="conta-linha">
+        <div class="conta-texto"><strong>Recebido em ${mes}</strong><span>O que entrou neste mês</span></div>
+        <b class="text-income">+ ${formatMoney(p.paidIncome)}</b>
+      </div>
+      <div class="conta-linha">
+        <div class="conta-texto"><strong>- Pago em ${mes}</strong><span>O que saiu neste mês</span></div>
+        <b class="text-expense">- ${formatMoney(p.paidExpense)}</b>
+      </div>
+      <div class="conta-linha total">
+        <div class="conta-texto"><strong>= Resultado de ${mes}</strong><span>Mês que já passou</span></div>
+        <b class="${p.monthResult >= 0 ? 'text-brand' : 'text-expense'}">${money(p.monthResult)}</b>
+      </div>
+    </div>
+    ${aberto ? `<p class="conta-nota">Ficaram em aberto: falta receber ${formatMoney(p.pendingIncome)} e falta pagar ${formatMoney(p.pendingExpense)}. Eles entram como atrasados na conta do mês atual.</p>` : ''}`;
+    return;
+  }
+  const sobra = p.end >= 0;
+  const beforeNet = round2(p.beforeIncome - p.beforeExpense);
+  const beforeLabel = p.mode === 'current' ? 'Atrasados de meses anteriores' : `Ainda em aberto até ${monthNameOfKey(previousMonthKey(p.monthKey))}`;
+  const beforeRow = p.beforeCount ? `
+      <div class="conta-linha">
+        <div class="conta-texto"><strong>${beforeNet < 0 ? '-' : '+'} ${beforeLabel}</strong><span>Falta receber ${formatMoney(p.beforeIncome)} e falta pagar ${formatMoney(p.beforeExpense)}</span></div>
+        <b class="${beforeNet >= 0 ? 'text-income' : 'text-expense'}">${beforeNet < 0 ? '- ' : '+ '}${formatMoney(Math.abs(beforeNet))}</b>
+      </div>` : '';
+  box.innerHTML = `${head}
+    <div class="conta-linhas">
+      <div class="conta-linha">
+        <div class="conta-texto"><strong>Dinheiro hoje</strong><span>Tudo o que já entrou (${formatMoney(p.cashIncome)}) menos tudo o que já saiu (${formatMoney(p.cashExpense)}), de qualquer mês</span><button type="button" class="conta-acertar" onclick="openBalanceAdjust()">Não bate com o banco? Acertar</button></div>
+        <b class="${p.cash >= 0 ? 'text-brand' : 'text-expense'}">${money(p.cash)}</b>
+      </div>${beforeRow}
+      <button type="button" class="conta-linha" onclick="openPage('control'); switchControlTab('income')">
+        <div class="conta-texto"><strong>+ Falta receber em ${mes}</strong><span>${itens(p.pendingIncomeCount)} ainda ${vai(p.pendingIncomeCount)} entrar</span></div>
+        <b class="text-income">+ ${formatMoney(p.pendingIncome)}</b>
+      </button>
+      <button type="button" class="conta-linha" onclick="openPage('control'); switchControlTab('expense')">
+        <div class="conta-texto"><strong>- Falta pagar em ${mes}</strong><span>${itens(p.pendingExpenseCount)} ainda ${vai(p.pendingExpenseCount)} sair</span></div>
+        <b class="text-expense">- ${formatMoney(p.pendingExpense)}</b>
+      </button>
+      <div class="conta-linha total">
+        <div class="conta-texto"><strong>= ${sobra ? 'Sobra' : 'Falta'} no fim de ${mes}</strong><span>Se tudo for recebido e pago</span></div>
+        <b class="${sobra ? 'text-brand' : 'text-expense'}">${money(p.end)}</b>
+      </div>
+    </div>
+    ${sobra ? '' : `<p class="conta-alerta">Hoje vocês têm ${money(p.cash)}. Somando o que falta receber e tirando o que falta pagar até o fim de ${mes}, faltam ${formatMoney(Math.abs(p.end))}.</p>`}`;
+}
+
+// "Não bate com o banco? Acertar": a pessoa diz quanto tem de verdade e o app lança a
+// diferença como "Ajuste de saldo", já recebido/pago, com a data de hoje.
+function balanceAdjustTarget() {
+  const raw = document.getElementById('ajuste-amount')?.value || '';
+  if (!raw.replace(/\D/g, '')) return null;
+  const value = round2(parseMoney(raw));
+  return document.getElementById('ajuste-negativo')?.checked ? -value : value;
+}
+
+function updateBalanceAdjustPreview() {
+  const el = document.getElementById('ajuste-preview');
+  if (!el) return;
+  const target = balanceAdjustTarget();
+  if (target === null) { el.textContent = ''; return; }
+  const diff = round2(target - cashBalance());
+  if (Math.abs(diff) < 0.005) el.textContent = 'Já está igual. Nada a lançar.';
+  else if (diff > 0) el.textContent = `O app vai lançar "Ajuste de saldo": receita de ${formatMoney(diff)}, já recebida, com a data de hoje.`;
+  else el.textContent = `O app vai lançar "Ajuste de saldo": despesa de ${formatMoney(-diff)}, já paga, com a data de hoje.`;
+}
+
+function openBalanceAdjust() {
+  const cash = cashBalance();
+  safeSetText('ajuste-info', `O app mostra ${cash < 0 ? '- ' : ''}${formatMoney(Math.abs(cash))}: tudo o que já entrou menos tudo o que já saiu. Quanto vocês têm de verdade hoje? Some o saldo do banco com o dinheiro guardado fora dele que você quer que o app conte.`);
+  document.getElementById('ajuste-amount').value = '';
+  const neg = document.getElementById('ajuste-negativo');
+  if (neg) neg.checked = false;
+  updateBalanceAdjustPreview();
+  document.getElementById('modal-ajuste')?.classList.add('active');
+  syncBodyLock();
+  setTimeout(() => document.getElementById('ajuste-amount')?.focus(), 120);
+}
+
+function closeBalanceAdjust() { document.getElementById('modal-ajuste')?.classList.remove('active'); syncBodyLock(); }
+
+function confirmBalanceAdjust(e) {
+  e?.preventDefault?.();
+  const target = balanceAdjustTarget();
+  if (target === null) { showToast('Informe quanto vocês têm hoje.', 'error'); return; }
+  const diff = round2(target - cashBalance());
+  if (Math.abs(diff) < 0.005) { closeBalanceAdjust(); showToast('Já está igual ao banco. Nada foi lançado.', 'info'); return; }
+  const account = State.accounts.find(a => !isCard(a)) || State.accounts[0];
+  const tx = {
+    id: newId(), type: diff > 0 ? 'income' : 'expense', amount: Math.abs(diff), description: 'Ajuste de saldo',
+    date: todayInput(), payDate: null, category: 'other', accountId: account?.id || 'checking', paymentMethod: 'pix',
+    status: 'paid', recurring: false, recurringId: null, parcela: null, parcelas: null, isRecurringInstance: false
+  };
+  upsertLocalTransactions([tx]);
+  enqueue({ table: 'lancamentos', kind: 'upsert', rows: [txToRow(tx)] });
+  closeBalanceAdjust();
+  renderAll();
+  showToast(`Lancei um Ajuste de saldo de ${formatMoney(Math.abs(diff))}. O Dinheiro hoje agora é ${target < 0 ? '- ' : ''}${formatMoney(Math.abs(target))}.`, 'success', 6000, { title: 'Saldo acertado' });
+}
+
+function buildDashboardInsights(transactions, picture = null) {
   const monthHealth = buildMonthlyHealth(transactions);
   const budgetSummary = getBudgetSummary(transactions).filter(item => item.budget > 0);
   const exceeded = budgetSummary.filter(item => item.percent > 100).sort((a, b) => b.percent - a.percent);
   const highUsage = budgetSummary.filter(item => item.percent >= 80 && item.percent <= 100).sort((a, b) => b.percent - a.percent);
   const biggest = getBudgetSummary(transactions).sort((a, b) => b.spent - a.spent)[0];
   const insights = [];
-  if (monthHealth.free < 0) insights.push(`Se tudo for pago e recebido, o mês fecha faltando ${formatMoney(Math.abs(monthHealth.free))}. Vale segurar novas despesas ou adiar algum pagamento.`);
+  if (picture && picture.mode !== 'past' && picture.end < 0) insights.push(`Se tudo for pago e recebido, ${monthNameOfKey(picture.monthKey)} fecha faltando ${formatMoney(Math.abs(picture.end))}. Vale segurar novas despesas ou adiar algum pagamento.`);
   if (exceeded[0]) insights.push(`O orçamento de ${exceeded[0].name} estourou: ${exceeded[0].percent.toFixed(0)}% usado, ${formatMoney(exceeded[0].spent)} no mês.`);
   else if (highUsage[0]) insights.push(`${highUsage[0].name} já consumiu ${highUsage[0].percent.toFixed(0)}% do limite mensal.`);
   if (monthHealth.pendingExpense > 0 || monthHealth.pendingIncome > 0) insights.push(`Existem ${formatMoney(monthHealth.pendingExpense)} a pagar e ${formatMoney(monthHealth.pendingIncome)} a receber no período.`);
@@ -2203,7 +2338,8 @@ function updateDashboard() {
   safeSetText('health-real-balance', formatMoney(health.realBalance));
   safeSetText('health-committed', formatMoney(health.committed));
   safeSetText('health-free', formatMoney(health.free));
-  renderMonthEquation('conta-mes-dashboard', monthFocusTransactions);
+  const picture = buildMonthPicture(getMonthKeyFromDate(parseLocalDate(insightBaseDate) || new Date()));
+  renderMonthEquation('conta-mes-dashboard', picture);
   const sav = document.getElementById('dash-savings');
   if (sav) { sav.textContent = formatMoney(health.realBalance); sav.className = `value ${health.realBalance >= 0 ? 'text-brand' : 'text-expense'}`; }
   const bal = document.getElementById('dash-balance');
@@ -2224,7 +2360,7 @@ function updateDashboard() {
   }
 
   const insightsEl = document.getElementById('dashboard-insights');
-  if (insightsEl) insightsEl.innerHTML = buildDashboardInsights(monthFocusTransactions).map(item => `<div class="insight-item">${escapeHtml(item)}</div>`).join('');
+  if (insightsEl) insightsEl.innerHTML = buildDashboardInsights(monthFocusTransactions, picture).map(item => `<div class="insight-item">${escapeHtml(item)}</div>`).join('');
 
   renderCategories(visibleTx, expense);
   renderRecentTransactions(visibleTx);
@@ -2579,7 +2715,7 @@ function renderReports() {
   safeSetText('report-total-income', formatMoney(income));
   safeSetText('report-total-expense', formatMoney(expense));
   safeSetText('report-balance', formatMoney(income - expense));
-  renderMonthEquation('conta-mes-report', monthTx, { header: false });
+  renderMonthEquation('conta-mes-report', buildMonthPicture(getMonthKeyFromDate(parseLocalDate(State.reportCustomDate) || new Date())), { header: false });
 
   const profitSummary = buildMonthlyProfitSummary(State.transactions);
   const selectedKey = getMonthKeyFromDate(State.reportCustomDate);
@@ -2648,7 +2784,7 @@ function renderReports() {
 // Fluxo por data: cada dia com movimento, com o que entra, o que sai e o que
 // sobra (ou falta) para a próxima data. O que falta num dia vira "acumulado"
 // e é abatido na próxima data em que entra dinheiro.
-let fluxoCarry = (() => { try { return localStorage.getItem('gplan2:fluxo_carry') === '1'; } catch (_) { return false; } })();
+let fluxoCarry = (() => { try { return localStorage.getItem('gplan2:fluxo_carry') !== '0'; } catch (_) { return true; } })();
 let fluxoOpenDate = null;
 
 // No fluxo por data, tudo entra pela PRIMEIRA data do lançamento: a despesa no dia
@@ -2873,7 +3009,7 @@ function renderSettingsAccounts() {
           <div class="account-summary-type">${escapeHtml(account.type)}${isCard(account) ? ` · fecha dia ${account.closeDay}, vence dia ${account.dueDay}` : ''}</div>
         </div>
       </div>
-      <div class="account-summary-balance">${formatMoney(account.balance)}</div>
+      <div class="account-summary-balance${isCard(account) ? '' : (account.balance < 0 ? ' text-expense' : '')}">${isCard(account) ? `${formatMoney(account.openInvoice)}<small>em aberto</small>` : `${account.balance < 0 ? '- ' : ''}${formatMoney(Math.abs(account.balance))}<small>já entrou menos já saiu</small>`}</div>
     </div>`).join('');
 }
 
@@ -4334,6 +4470,7 @@ document.addEventListener('DOMContentLoaded', () => {
     closeModalGoalAdd();
     closeDeleteModal();
     closeModalAccount();
+    closeBalanceAdjust();
     document.getElementById('prompt-cancel')?.click();
   });
 });
