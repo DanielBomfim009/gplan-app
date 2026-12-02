@@ -2,6 +2,7 @@
 --  Controle Financeiro v2.6  -  fatura do cartão
 --  Rode UMA vez, inteiro, no SQL Editor. Pode rodar de novo sem estragar.
 --  Não mexe em nenhum lançamento.
+--  (02/12: corrigido; a 1ª versão recusava lançar e excluir; quem já rodou, rode o 2.6b)
 --    1) Carteiras ganham "fecha dia" e "vence dia" (só usados nos cartões).
 --    2) Aviso no celular: "Daniel pagou a fatura Nubank · 8 compras · R$ ..."
 --       em vez de "alterou 8 lançamentos".
@@ -43,6 +44,7 @@ declare
   falta numeric;
   conta_nome text;
   total numeric;
+  fatura boolean := false;
 begin
   if current_setting('gplan.silencio', true) = 'on' then return null; end if;
 
@@ -60,6 +62,15 @@ begin
        and exists (select 1 from public.lancamentos p where p.id like r.id || '\_parcial\_%' and p.created_at = now()) then
       return null;
     end if;
+    -- fatura do cartão paga de uma vez: várias compras do mesmo cartão de "a pagar" para "pago"
+    -- (fica AQUI dentro: "novos" e "antigos" só existem juntos na alteração)
+    if n > 1 then
+      select (not exists (select 1 from novos x where x.status <> 'paid'))
+             and (not exists (select 1 from antigos x where x.status <> 'pending'))
+             and (select count(distinct x.account_id) from novos x) = 1,
+             (select sum(x.amount) from novos x)
+        into fatura, total;
+    end if;
   else
     select count(*) into n from antigos;
     if n = 0 then return null; end if;
@@ -70,15 +81,10 @@ begin
   quem := public.primeiro_nome(autor);
   tipo := case when r.type = 'income' then 'uma receita' else 'uma despesa' end;
 
-  -- fatura do cartão paga de uma vez: várias compras do mesmo cartão de "a pagar" para "pago"
-  if tg_op = 'UPDATE' and n > 1
-     and not exists (select 1 from novos x where x.status <> 'paid')
-     and not exists (select 1 from antigos x where x.status <> 'pending')
-     and (select count(distinct x.account_id) from novos x) = 1 then
+  if coalesce(fatura, false) then
     select c.name into conta_nome from public.contas c
      where c.id = r.account_id and c.casa_id = r.casa_id and c.dia_fechamento is not null and c.dia_vencimento is not null;
     if conta_nome is not null then
-      select sum(x.amount) into total from novos x;
       perform public.enviar_push(r.casa_id, autor, null, quem || ' pagou a fatura ' || conta_nome,
         n || ' compras · ' || public.brl(total), 'fatura-' || r.account_id || '-' || coalesce(r.data_pagamento, r.date));
       return null;
